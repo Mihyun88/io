@@ -130,8 +130,26 @@ function calc() {
 // ================= 화면 =================
 const CSS = `
 body.movemode .wrap{max-width:1560px}
-.mv-grid{display:grid;grid-template-columns:minmax(480px,1fr) 210mm;gap:18px;align-items:start}
-@media (max-width:1340px){.mv-grid{grid-template-columns:1fr}.mv-form{max-width:760px}}
+.mv-grid{display:grid;grid-template-columns:minmax(300px,360px) 210mm;gap:18px;align-items:start;justify-content:center}
+.mv-top{max-width:calc(360px + 210mm + 18px);margin:0 auto 10px}
+.mv-top .mv-btns{margin-bottom:6px}
+@media (max-width:1180px){.mv-grid{grid-template-columns:1fr}.mv-form{max-width:none}.mv-paper{overflow-x:auto;order:-1}}
+.mv-guide{font-size:13px;line-height:1.6;background:#eef6ff;border:1px solid #cfe0f5;border-radius:8px;padding:9px 11px;color:#223}
+.mv-guide ul{margin:4px 0 0;padding-left:18px}
+/* 정산서 위에서 바로 입력 */
+.mv-sheet .ed{width:100%;box-sizing:border-box;border:0;border-bottom:1px dashed #9db0d0;background:#f4f8ff;font:inherit;color:inherit;padding:1px 3px;border-radius:2px;min-width:0}
+.mv-sheet .ed:hover{background:#e8f0fd}
+.mv-sheet .ed:focus{outline:2px solid #3b82f6;outline-offset:0;background:#fff}
+.mv-sheet .ed.num{text-align:right}
+.mv-sheet .ed::placeholder{color:#9aa7ba;font-weight:400}
+.mv-sheet h1 .ed.h{width:115mm;text-align:center;font-size:20px;font-weight:700;letter-spacing:0}
+.mv-sheet .ed.inl{width:42mm}
+.mv-sheet .ed.d{width:36mm}
+.mv-sheet .nc{display:flex;gap:3px;align-items:center}
+.mv-sheet .eds{font-size:11px;height:21px;padding:0 1px;border:1px solid #c5cedb;border-radius:4px;background:#fff;color:#334;flex:0 0 auto;max-width:48px;font-family:inherit}
+.mv-sheet .eds.wide{max-width:none;font-size:12px}
+.mv-sheet .bank .ed{font-size:17px;font-weight:700}
+.mv-sheet .warn{color:#b42318!important}
 .mv-form{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}
 .mv-form h3{font-size:15px;margin:18px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
 .mv-form h3:first-of-type{border-top:0;margin-top:0;padding-top:0}
@@ -208,7 +226,7 @@ body.movemode .wrap{max-width:1560px}
 @media print{
   body.movemode{background:#fff!important}
   body.movemode .wrap{max-width:none;padding:0;margin:0}
-  body.movemode .wrap > *:not(#tabMove),body.movemode .mv-form,body.movemode .mv-btns{display:none!important}
+  body.movemode .wrap > *:not(#tabMove),body.movemode .mv-form,body.movemode .mv-top{display:none!important}
   body.movemode .mv-grid{display:block}
   body.movemode .mv-paper{border:0;box-shadow:none}
   body.movemode .mv-sheet{min-height:0}
@@ -231,79 +249,47 @@ function hints() {
 }
 function formHTML() {
   const r = S.rent, O = office(), C = calc();
-  const opt = (v, cur, label) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${label}</option>`;
-  const items = S.items.map((it, i) => `<div class="mv-item">
-      <input data-k="items.${i}.name" value="${esc(it.name)}" placeholder="항목 이름">
-      <input data-k="items.${i}.amt" class="num" inputmode="numeric" value="${esc(it.amt)}" placeholder="금액">
-      <button type="button" class="mv-x" data-mv="delItem" data-i="${i}" title="이 항목 삭제">✕</button>
-      <select data-k="items.${i}.dir">${opt('-', it.dir, '− 임차인이 냄')}${opt('+', it.dir, '+ 임차인이 받음')}</select>
-      <select data-k="items.${i}.how">${HOW.map(([a, b]) => opt(a, it.how, b)).join('')}</select>
-      <input data-k="items.${i}.note" value="${esc(it.note)}" placeholder="비고 (예: 현금인계)">
-    </div>`).join('');
-  const feeTxt = feeText;
   return `
-  <h3>기본</h3>
-  <div class="mv-row">
-    ${fld('지점', 'branch', { w: 'w2', opts: Object.entries(OFFICES).map(([k, o]) => [k, o.label]) })}
-    <div class="w2 mv-fixed">${esc(O.name)}<br>담당 ${esc(O.agent)} · ${esc(O.bank)} ${esc(O.no)}</div>
-    ${fld('물건 (제목에 들어감)', 'title', { w: 'w4', ph: '예: 행복빌라 302호' })}
-    ${fld('정산일', 'settleDate', { w: 'w2', date: 1 })}
-    ${fld('퇴실일', 'moveOut', { w: 'w2', date: 1 })}
-    ${fld('임대인', 'landlord', { w: 'w2', ph: '성명' })}
-    ${fld('임차인 (퇴실)', 'tenant', { w: 'w2', ph: '성명' })}
-    ${fld('보증금', 'deposit', { w: 'w4', num: 1, ph: '10,000,000 또는 1천만' })}
+  <div class="mv-guide"><b>정산서 칸을 눌러서 바로 입력하세요.</b> Enter나 Tab으로 다음 칸, 칸을 벗어나면 합계가 바뀝니다.
+    <ul>
+      <li><b>왼쪽 표</b>(보증금 정산): 받을 돈은 그냥 숫자, 공제할 돈은 <b>−</b>를 붙여서 (예: -150000)</li>
+      <li><b>오른쪽 표</b>(관리비): 임차인이 낼 돈은 그냥 숫자, 돌려받을 돈은 <b>−</b></li>
+      <li>각 줄 오른쪽의 <b>보증금/별도/인계</b>로 그 항목을 어디서 정산할지 바꿉니다. <b>삭제</b>도 여기서.</li>
+      <li>빈 줄 <b>+ 항목 추가</b>에 쓰면 줄이 늘어납니다. '1천만', '15만'처럼 써도 됩니다.</li>
+    </ul>
   </div>
-  <h3>월세 정산</h3>
+  <h3>지점</h3>
+  <div class="mv-row">
+    ${fld('지점', 'branch', { w: 'w4', opts: Object.entries(OFFICES).map(([k, o]) => [k, o.label]) })}
+    <div class="w4 mv-fixed">${esc(O.name)} · 담당 ${esc(O.agent)}<br>${esc(O.bank)} ${esc(O.no)} ${esc(O.holder)}</div>
+  </div>
+  <h3>월세 일할 정산</h3>
   <div class="mv-row">
     ${fld('정산 방식', 'rent.mode', { w: 'w4', opts: [['none', '없음 (만기 퇴실)'], ['month', '일할 — 해당 월 일수로 나눔'], ['year', '일할 — 연 365일로 나눔']] })}
     ${r.mode === 'none' ? '' : `
     ${fld('월세', 'rent.amount', { w: 'w2', num: 1, ph: '800,000' })}
-    ${fld('월세 내는 방식', 'rent.pay', { w: 'w2', opts: [['pre', '선불 — 미리 냄 (안 산 날 돌려줌)'], ['post', '후불·미납 — 산 날만큼 받음']] })}
-    ${fld('입주일 (계약 시작일 · 월세 내는 날 기준)', 'rent.moveIn', { w: 'w2', date: 1 })}
-    <div class="w2 mv-hint" style="align-self:end;padding-bottom:6px">퇴실일은 위 '기본'에 넣은 날짜를 씁니다${S.moveOut ? ` (${md(S.moveOut)})` : ''}</div>
+    ${fld('입주일 (계약 시작일)', 'rent.moveIn', { w: 'w2', date: 1 })}
+    ${fld('월세 내는 방식', 'rent.pay', { w: 'w4', opts: [['pre', '선불 — 미리 냄 (안 산 날 돌려줌)'], ['post', '후불·미납 — 산 날만큼 받음']] })}
     ${r.mode === 'month' ? fld('나눌 일수', 'rent.div', { w: 'w2', num: 1, ph: C.R && C.R.from ? `비우면 ${dim(C.R.from)}일` : '비우면 그 달 일수' }) : ''}
-    ${fld('절사', 'rent.round', { w: 'w2', opts: [['1', '1원 단위'], ['10', '10원 미만 절사'], ['100', '100원 미만 절사']] })}
+    ${fld('절사', 'rent.round', { w: 'w2', opts: [['1', '1원 단위'], ['10', '10원 미만'], ['100', '100원 미만']] })}
     <div class="w4 mv-fixed" id="mvRentCalc">${rentTxt(C.R)}</div>
-    <label class="w4" style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" data-k="rent.manual" ${r.manual ? 'checked' : ''} style="width:auto;height:auto"> 정산 기간을 직접 입력 (자동 계산이 사무실 방식과 다를 때만)</label>
+    <div class="w4 mv-hint" style="margin-top:0">퇴실일은 정산서에 넣은 날짜를 씁니다${S.moveOut ? ` (${md(S.moveOut)})` : ''}</div>
+    <label class="w4" style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" data-k="rent.manual" ${r.manual ? 'checked' : ''} style="width:auto;height:auto"> 정산 기간 직접 입력</label>
     ${r.manual ? `
     ${fld('기간 시작', 'rent.from', { w: 'w2', date: 1 })}
     ${fld('기간 끝 (포함)', 'rent.to', { w: 'w2', date: 1 })}
     ${fld('처리', 'rent.dir', { w: 'w4', opts: [['+', '+ 임차인에게 돌려줌'], ['-', '− 보증금에서 공제']] })}` : ''}`}
   </div>
-  <h3>공과금·기타 정산</h3>
-  ${items}
-  <div style="display:flex;gap:6px;margin-top:6px"><button type="button" data-mv="addItem">+ 항목 추가</button><button type="button" data-mv="presetItems">기본 항목으로 되돌리기</button></div>
-  <div class="mv-hint">· <b>보증금에서 정산</b>: 반환 보증금에 더하거나 뺍니다<br>· <b>별도 입금</b>: 임차인이 따로 입금(또는 받음)할 금액으로 모읍니다<br>· <b>다음 세입자 인계</b>: 정산서에 표시만 하고 합계에서 뺍니다</div>
-  <h3>중개수수료 (부가세 10% 자동)</h3>
+  <h3>관리비(별도 입금) 받는 곳</h3>
   <div class="mv-row">
-    ${fld('임차인 부담 — 중도퇴실 (부가세 빼고)', 'fee.tenant', { w: 'w2', num: 1, ph: '없으면 비움' })}
-    ${fld('처리', 'fee.tenantHow', { w: 'w2', opts: [['dep', '보증금에서 공제'], ['sep', '별도 입금']] })}
-    <div class="w4 mv-hint" id="mvFeeT">${feeTxt(C.tFee)}</div>
-    ${fld('임대인 부담 (부가세 빼고)', 'fee.landlord', { w: 'w2', num: 1, ph: '없으면 비움' })}
-    <div class="w2 mv-hint" id="mvFeeL" style="align-self:end;padding-bottom:8px">${feeTxt(C.lFee)}</div>
-  </div>
-  <h3>계좌</h3>
-  <div class="mv-row">
-    <div class="w4 mv-sub">보증금 반환 계좌 (임차인)</div>
-    ${fld('은행', 'bank.name', { ph: '신한' })}
-    ${fld('계좌번호', 'bank.no', { w: 'w2' })}
-    ${fld('예금주', 'bank.holder')}
-    ${fld('별도 입금 받는 곳', 'payTo.who', { w: 'w2', opts: [['부동산', '부동산 (지점 계좌)'], ['임대인', '임대인']] })}
+    ${fld('받는 곳', 'payTo.who', { w: 'w4', opts: [['부동산', '부동산 (지점 계좌)'], ['임대인', '임대인']] })}
     ${S.payTo.who === '임대인' ? `
     ${fld('은행', 'payTo.bank', { w: 'w2' })}
-    ${fld('계좌번호', 'payTo.no', { w: 'w2' })}
-    ${fld('예금주', 'payTo.holder', { w: 'w2' })}` : `<div class="w2 mv-fixed" style="align-self:end">${esc(O.bank)} ${esc(O.no)} ${esc(O.holder)}</div>`}
+    ${fld('예금주', 'payTo.holder', { w: 'w2' })}
+    ${fld('계좌번호', 'payTo.no', { w: 'w4' })}` : ''}
   </div>
-  ${C.handItems.length ? `<h3>다음 세입자 (인계)</h3>
-  <div class="mv-row">
-    <div class="w4 mv-hint">'다음 세입자 인계'로 고른 항목이 있어서 나타났습니다. 정산서 맨 아래에 인수 확인 서명란이 생깁니다. 인계 금액 <b>${F(Math.abs(C.handNet))}원</b> (${C.handNet < 0 ? '퇴실 임차인 → 다음 세입자' : '다음 세입자 → 퇴실 임차인'})</div>
-    ${fld('성명', 'next.name', { w: 'w2' })}
-    ${fld('은행', 'next.bank')}
-    ${fld('계좌번호', 'next.no')}
-  </div>` : ''}
-  <h3>메모</h3>
-  <div class="mv-row">${fld('정산서 하단에 표시', 'memo', { w: 'w4' })}</div>
-  <div class="mv-hint" style="margin-top:8px">입력 내용은 이 PC 브라우저에 자동 보관됩니다. '서버 저장'을 누르면 사무실 공용 계정으로 로그인해 4명이 함께 볼 수 있게 저장됩니다 (이름·계좌 포함).</div>`;
+  <div style="display:flex;gap:6px;margin-top:14px"><button type="button" data-mv="presetItems">공과금 기본 항목으로 되돌리기</button></div>
+  <div class="mv-hint" style="margin-top:8px">입력 내용은 이 PC 브라우저에 자동 보관됩니다. '서버 저장'을 누르면 사무실 공용 계정으로 저장되어 함께 볼 수 있습니다 (이름·계좌 포함).</div>`;
 }
 
 const rowsL = C => {
@@ -360,24 +346,57 @@ function flows(C) {
   return { rows: f, get, pay, net: get - pay, t, l, T, L: Lp, lNet: sumOf(Lp.pay) - sumOf(Lp.get) };
 }
 
-function sheetHTML() {
+// 정산서 위 입력칸 (edit 모드에서만)
+function ed(k, o = {}) {
+  const v = o.v !== undefined ? o.v : (getK(k) ?? '');
+  return `<input class="ed${o.num ? ' num' : ''}${o.cls ? ' ' + o.cls : ''}" data-k="${k}" type="${o.date ? 'date' : 'text'}" value="${esc(v)}" placeholder="${esc(o.ph || '')}"${o.num ? ' inputmode="numeric"' : ''}${o.style ? ` style="${o.style}"` : ''}${o.extra || ''}>`;
+}
+// 표의 금액 칸: 왼쪽(보증금 정산)은 +받음/−공제, 오른쪽(관리비)은 임차인이 낼 돈이 +
+const amtShow = (it, side) => { const v = N(it.amt); if (!v) return it.amt || ''; const s = (it.dir === '+' ? 1 : -1) * v; return F(side === 'L' ? s : -s); };
+const HOWS = [['dep', '보증금'], ['sep', '별도'], ['hand', '인계'], ['__del', '삭제']];
+function sheetHTML(edit) {
   const C = calc(), O = office();
-  const L = rowsL(C), R = rowsR(C);
-  const n = Math.max(L.length, R.length, 4);
-  const cell = (row) => row ? `<td>${esc(row[0])}</td><td class="r">${F(row[1])}</td><td class="muted">${esc(row[2])}</td>` : '<td>&nbsp;</td><td></td><td></td>';
+  const n0 = 4;
+  let pairRows;
+  if (!edit) {
+    const L = rowsL(C), R = rowsR(C);
+    const n = Math.max(L.length, R.length, n0);
+    const cell = (row) => row ? `<td>${esc(row[0])}</td><td class="r">${F(row[1])}</td><td class="muted">${esc(row[2])}</td>` : '<td>&nbsp;</td><td></td><td></td>';
+    pairRows = Array.from({ length: n }, (_, i) => `<tr>${cell(L[i])}<td class="gap"></td>${cell(R[i])}</tr>`).join('');
+  } else {
+    const Lr = [`<td>보증금</td><td class="r">${ed('deposit', { num: 1, ph: '보증금 입력' })}</td><td></td>`], Rr = [];
+    if (S.rent.mode !== 'none') Lr.push(C.R && !C.R.err ? `<td>${esc(C.R.kind)} ${esc(C.R.label)}</td><td class="r">${F(C.R.signed)}</td><td class="muted">${esc(C.R.formula)}</td>` : `<td>월세 정산</td><td></td><td class="muted warn">왼쪽에서 설정</td>`);
+    S.items.forEach((it, i) => {
+      const side = it.how === 'dep' ? 'L' : 'R';
+      const sel = `<select class="eds" data-k="items.${i}.how" title="어디서 정산할지 / 삭제">${HOWS.map(([a, b]) => `<option value="${a}" ${it.how === a ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
+      const row = `<td>${ed(`items.${i}.name`, { ph: '항목' })}</td><td class="r">${ed(`items.${i}.amt`, { num: 1, v: amtShow(it, side), extra: ` data-sign="${side}"` })}</td><td><div class="nc">${ed(`items.${i}.note`, { cls: 'note' })}${sel}</div></td>`;
+      (side === 'L' ? Lr : Rr).push(row);
+    });
+    const newRow = (how, side) => `<td><input class="ed" data-new="${how}" data-nf="name" placeholder="+ 항목 추가"></td><td class="r"><input class="ed num" data-new="${how}" data-nf="amt" data-sign="${side}" inputmode="numeric"></td><td><input class="ed note" data-new="${how}" data-nf="note"></td>`;
+    Lr.push(newRow('dep', 'L')); Rr.push(newRow('sep', 'R'));
+    const n = Math.max(Lr.length, Rr.length, n0), emp = '<td>&nbsp;</td><td></td><td></td>';
+    pairRows = Array.from({ length: n }, (_, i) => `<tr>${Lr[i] || emp}<td class="gap"></td>${Rr[i] || emp}</tr>`).join('');
+  }
   // 양쪽을 한 표로 그려서 줄 높이가 항상 같게
-  const pair = (L, R, C) => `<table class="pair">
+  const pair = `<table class="pair">
     <colgroup><col style="width:19.5%"><col style="width:13%"><col style="width:15%"><col style="width:2%"><col style="width:19.5%"><col style="width:13%"><col style="width:18%"></colgroup>
     <tr class="caprow"><td colspan="3">퇴실시 받을 내역 (보증금 정산)</td><td class="gap"></td><td colspan="3">퇴실시 지불해야 할 관리비 정산내역</td></tr>
     <tr><th>내용</th><th>금액</th><th>비고</th><td class="gap"></td><th>내용</th><th>금액</th><th>비고</th></tr>
-    ${Array.from({ length: n }, (_, i) => `<tr>${cell(L[i])}<td class="gap"></td>${cell(R[i])}</tr>`).join('')}
+    ${pairRows}
     <tr class="tot"><td class="c">합계금액</td><td class="r">${F(C.base)}</td><td></td><td class="gap"></td><td class="c">총계</td><td class="r">${F(-C.sepNet)}</td><td></td></tr></table>`;
-  const sl = sepLine(C), FR = feeRows(C);
-  const feeTbl = FR.length ? `<div class="cap" style="margin-top:4px">중개수수료</div><table class="fee">
+  const FR = feeRows(C);
+  const feeHead = `<div class="cap" style="margin-top:4px">중개수수료</div><table class="fee">
     <colgroup><col style="width:27%"><col style="width:15%"><col style="width:15%"><col style="width:16%"><col></colgroup>
-    <tr><th>구분</th><th>수수료</th><th>부가세 (10%)</th><th>합계</th><th>정산 방법</th></tr>
+    <tr><th>구분</th><th>수수료${edit ? ' (부가세 빼고)' : ''}</th><th>부가세 (10%)</th><th>합계</th><th>정산 방법</th></tr>`;
+  const feeAcct = `<div class="feeacct"><span class="bl">중개수수료 입금 계좌</span><span class="bv">${esc(officeAcct())}</span></div>`;
+  const opt = (v, cur, l) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`;
+  const feeTbl = edit ? `${feeHead}
+    <tr><td>임차인 ${esc(S.tenant)} (중도퇴실)</td><td class="r">${ed('fee.tenant', { num: 1, ph: '없으면 비움' })}</td><td class="r">${C.tFee.base ? F(C.tFee.vat) : ''}</td><td class="r"><b>${C.tFee.base ? F(C.tFee.total) : ''}</b></td><td class="c"><select class="eds wide" data-k="fee.tenantHow">${opt('dep', S.fee.tenantHow, '보증금에서 공제')}${opt('sep', S.fee.tenantHow, '부동산 계좌로 입금')}</select></td></tr>
+    <tr><td>임대인 ${esc(S.landlord)}</td><td class="r">${ed('fee.landlord', { num: 1, ph: '없으면 비움' })}</td><td class="r">${C.lFee.base ? F(C.lFee.vat) : ''}</td><td class="r"><b>${C.lFee.base ? F(C.lFee.total) : ''}</b></td><td class="c">부동산 계좌로 입금</td></tr>
+    </table>${feeAcct}`
+    : FR.length ? `${feeHead}
     ${FR.map(f => `<tr><td>${esc(f[0])}</td><td class="r">${F(f[1])}</td><td class="r">${F(f[2])}</td><td class="r"><b>${F(f[3])}</b></td><td class="c">${esc(f[4])}</td></tr>`).join('')}
-    </table><div class="feeacct"><span class="bl">중개수수료 입금 계좌</span><span class="bv">${esc(officeAcct())}</span></div>` : '';
+    </table>${feeAcct}` : '';
   const FL = flows(C);
   const lines = (title, arr, to) => arr.length ? `<div class="sg">${title}</div>${arr.map(x => `<div class="sr"><span>${esc(x[0])} <em>(${esc(x[1])}${to ? '에게' : '에게서'})</em></span><b>${F(x[2])}원</b></div>`).join('')}` : '';
   const card = (name, P, total, totLabel) => `<div class="card"><div class="ch">${esc(name)}</div>
@@ -391,19 +410,20 @@ function sheetHTML() {
   const handBox = C.handItems.length ? `<div class="hand"><div class="st">다음 세입자 인계 확인</div><table>
     <colgroup><col style="width:14%"><col style="width:36%"><col style="width:14%"><col></colgroup>
     <tr><th>인계 항목</th><td>${C.handItems.map(it => `${esc(it.name)} ${F(it.v)}원`).join(' · ')}</td><th>인계 금액</th><td><b>${F(hn)}원</b> <span class="muted">${C.handNet < 0 ? '(퇴실 임차인 → 다음 세입자)' : C.handNet > 0 ? '(다음 세입자 → 퇴실 임차인)' : ''}</span></td></tr>
-    <tr><th>성명</th><td>${esc(S.next.name)}</td><th>은행·계좌</th><td>${esc([S.next.bank, S.next.no].filter(Boolean).join(' '))}</td></tr>
+    <tr><th>성명</th><td>${edit ? ed('next.name', { ph: '다음 세입자 이름' }) : esc(S.next.name)}</td><th>은행·계좌</th><td>${edit ? `<div class="nc">${ed('next.bank', { ph: '은행', style: 'width:22mm;flex:0 0 auto' })}${ed('next.no', { ph: '계좌번호' })}</div>` : esc([S.next.bank, S.next.no].filter(Boolean).join(' '))}</td></tr>
     </table><div class="hs"><span>위 금액을 인수하였음을 확인합니다.</span><span class="sl">인수자 : ${esc(S.next.name)}<span style="float:right">(서명)</span></span></div></div>` : '';
-  return `<div class="mv-sheet">
-    <h1>${esc(S.title || '　　　　')} 이사정산</h1>
-    <table class="meta"><tr><td>정산일 : ${korDate(S.settleDate)}</td><td style="text-align:right">퇴실일 : ${korDate(S.moveOut) || '　'}</td></tr>
-    <tr><td>임대인 : ${esc(S.landlord)}</td><td style="text-align:right">임차인 : ${esc(S.tenant)}</td></tr></table>
+  const E = (k, txt, o) => edit ? ed(k, o) : esc(txt);
+  return `<div class="mv-sheet${edit ? ' editing' : ''}">
+    <h1>${edit ? ed('title', { ph: '물건 (예: 행복빌라 302호)', cls: 'h' }) : esc(S.title || '　　　　')} 이사정산</h1>
+    <table class="meta"><tr><td>정산일 : ${E('settleDate', korDate(S.settleDate), { date: 1, cls: 'd' })}</td><td style="text-align:right">퇴실일 : ${E('moveOut', korDate(S.moveOut) || '　', { date: 1, cls: 'd' })}</td></tr>
+    <tr><td>임대인 : ${E('landlord', S.landlord, { ph: '임대인 성명', cls: 'inl' })}</td><td style="text-align:right">임차인 : ${E('tenant', S.tenant, { ph: '임차인 성명', cls: 'inl' })}</td></tr></table>
     ${sumBox}
-    ${pair(L, R, C)}
+    ${pair}
     ${feeTbl}
     <div class="refund"><div class="big"><span>보증금 반환금액 (임대인 → 임차인)${C.feeDed ? `<small>정산 합계 ${F(C.base)} − 중개수수료 ${F(C.feeDed)}</small>` : ''}</span><span>${F(C.refund)}원</span></div>
-    <div class="bank"><span class="bl">반환 계좌</span><span class="bv">${esc(bankText()) || '&nbsp;'}</span></div></div>
+    <div class="bank"><span class="bl">반환 계좌</span><span class="bv">${edit ? `${ed('bank.name', { ph: '은행', style: 'width:26mm' })} ${ed('bank.no', { ph: '계좌번호', style: 'width:64mm' })} ${ed('bank.holder', { ph: '예금주', style: 'width:30mm' })}` : esc(bankText()) || '&nbsp;'}</span></div></div>
     ${C.R?.err ? `<div class="line muted">월세 정산: ${C.R.err}</div>` : ''}
-    ${S.memo ? `<div class="line">비고 : ${esc(S.memo)}</div>` : ''}
+    ${edit ? `<div class="line">비고 : ${ed('memo', { ph: '정산서에 남길 메모 (없으면 비움)', style: 'width:160mm' })}</div>` : S.memo ? `<div class="line">비고 : ${esc(S.memo)}</div>` : ''}
     <div class="line muted" style="margin-top:10px">위 금액으로 정산하였음을 확인합니다.</div>
     <div class="sign">
       <div>반환받은 사람 (임차인) : ${esc(S.tenant)} <span style="float:right">(서명)</span></div>
@@ -416,12 +436,24 @@ function sheetHTML() {
 
 let box, mounted = false;
 function renderForm() { $m('mvForm').innerHTML = formHTML(); }
-function renderSheet() { $m('mvPaper').innerHTML = sheetHTML(); }
+function renderSheet() { const p = $m('mvPaper'); if (p) p.innerHTML = sheetHTML(true); }
+// 정산서를 다시 그려도 입력 중이던 칸(커서 위치 포함)을 그대로 유지
+function renderSheetKeep() {
+  const p = $m('mvPaper'); if (!p) return;
+  const a = document.activeElement, inside = a && p.contains(a);
+  const q = !inside ? null : a.getAttribute('data-k') ? `[data-k="${a.getAttribute('data-k')}"]` : a.dataset.new ? `[data-new="${a.dataset.new}"][data-nf="${a.dataset.nf}"]` : null;
+  let sel = null; try { if (inside && a.selectionStart != null) sel = [a.selectionStart, a.selectionEnd]; } catch (e) {}
+  renderSheet();
+  if (q) {
+    const el = p.querySelector(q);
+    if (el) { el.focus(); try { if (sel) el.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
+  }
+}
 function show() {
   if (!mounted) {
     mounted = true;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    box.innerHTML = `<div class="mv-grid"><div class="mv-form">
+    box.innerHTML = `<div class="mv-top">
       <div class="mv-btns">
         <button type="button" class="primary" data-mv="print">인쇄</button>
         <button type="button" data-mv="pdf">PDF 저장</button>
@@ -432,8 +464,8 @@ function show() {
         <button type="button" data-mv="new">새 정산</button>
       </div>
       <div id="mvSaved" class="mv-hint" style="margin:-4px 0 8px"></div>
-      <div id="mvCases"></div>
-      <div id="mvForm"></div></div><div class="mv-paper" id="mvPaper"></div></div>`;
+      <div id="mvCases"></div></div>
+      <div class="mv-grid"><div class="mv-form" id="mvForm"></div><div class="mv-paper" id="mvPaper"></div></div>`;
     bind();
   }
   renderForm(); renderSheet(); savedInfo();
@@ -477,16 +509,59 @@ function doPrint() {
 }
 
 function bind() {
+  const paper = () => $m('mvPaper');
+  const inSheet = el => paper() && paper().contains(el);
   box.addEventListener('input', e => {
-    const k = e.target.getAttribute('data-k'); if (!k) return;
-    setK(k, e.target.type === 'checkbox' ? e.target.checked : e.target.value); save();
-    if (['rent.mode', 'rent.manual', 'moveOut', 'branch', 'payTo.who'].includes(k) || /^items\.\d+\.(how|dir)$/.test(k)) renderForm(); else hints();
-    clearTimeout(bind.t); bind.t = setTimeout(renderSheet, 120);
+    const t = e.target;
+    // 정산서의 빈 줄에 쓰기 시작하면 새 항목을 만든다
+    if (t.dataset.new) {
+      const how = t.dataset.new;
+      S.items.push({ name: '', amt: '', dir: how === 'dep' ? '+' : '-', how, note: '' });
+      const i = S.items.length - 1;
+      t.closest('tr').querySelectorAll(`[data-new="${how}"]`).forEach(x => { x.setAttribute('data-k', `items.${i}.${x.dataset.nf}`); delete x.dataset.new; });
+    }
+    const k = t.getAttribute('data-k'); if (!k) return;
+    if (t.dataset.sign) { // 금액: 부호로 받을 돈/낼 돈 구분
+      const it = getK(k.replace(/\.amt$/, '')), v = N(t.value);
+      it.amt = v ? String(Math.abs(v)) : (t.value.replace(/[-\s]/g, '') ? t.value : '');
+      if (v) it.dir = t.dataset.sign === 'L' ? (v < 0 ? '-' : '+') : (v > 0 ? '-' : '+');
+    } else if (k.endsWith('.how') && t.value === '__del') {
+      S.items.splice(+k.split('.')[1], 1); save(); renderSheet(); return;
+    } else setK(k, t.type === 'checkbox' ? t.checked : t.value);
+    save();
+    if (inSheet(t)) {
+      hints();
+      if (t.tagName === 'SELECT') renderSheetKeep(); // 항목 이동·수수료 방법은 바로 반영
+      return; // 글자 입력 중에는 다시 그리지 않음 (칸을 벗어나면 반영)
+    }
+    if (['rent.mode', 'rent.manual', 'branch', 'payTo.who'].includes(k)) renderForm(); else hints();
+    clearTimeout(bind.t); bind.t = setTimeout(renderSheetKeep, 150);
   });
-  box.addEventListener('change', e => { // 금액 칸은 쉼표로 정리
-    const k = e.target.getAttribute('data-k');
-    if (k && e.target.classList.contains('num') && e.target.value) { const v = N(e.target.value); e.target.value = v ? v.toLocaleString('ko-KR') : ''; setK(k, e.target.value); save(); renderSheet(); }
+  box.addEventListener('change', e => {
+    const t = e.target, k = t.getAttribute('data-k'); if (!k) return;
+    if (t.classList.contains('num') && !t.dataset.sign && t.value) { const v = N(t.value); t.value = v ? v.toLocaleString('ko-KR') : ''; setK(k, t.value); save(); }
+    const m = k.match(/^items\.(\d+)\.(name|amt)$/); // 이름·금액을 다 지우면 그 줄 삭제
+    if (m) { const it = S.items[+m[1]]; if (it && !String(it.name).trim() && !N(it.amt)) { S.items.splice(+m[1], 1); save(); } }
+    if (inSheet(t)) setTimeout(renderSheetKeep, 0); // 다음 칸으로 포커스가 옮겨진 뒤 다시 그림
+    else if (t.classList.contains('num')) renderSheetKeep();
   });
+  // 엑셀처럼 Enter = 다음 칸
+  box.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !inSheet(e.target) || e.target.tagName !== 'INPUT' || e.isComposing) return;
+    e.preventDefault();
+    const t = e.target, td = t.closest('td'), tr = t.closest('tr'), tb = t.closest('table.pair, table.fee');
+    let nx = null;
+    if (td && tb) { // 표 안에서는 바로 아래 칸으로
+      const col = [...tr.children].indexOf(td), rows = [...tb.rows], ri = rows.indexOf(tr);
+      for (let j = ri + (e.shiftKey ? -1 : 1); j >= 0 && j < rows.length && !nx; j += e.shiftKey ? -1 : 1) nx = rows[j].children[col]?.querySelector('input.ed') || null;
+    }
+    if (!nx) { const all = [...paper().querySelectorAll('input.ed')]; nx = all[all.indexOf(t) + (e.shiftKey ? -1 : 1)]; }
+    if (nx) nx.focus(); else t.blur();
+  });
+  // 칸에 들어가면 내용 전체 선택 (엑셀처럼 바로 덮어쓰기)
+  box.addEventListener('focusin', e => { if (inSheet(e.target) && e.target.matches('input.ed') && e.target.type === 'text') e.target.select(); });
+  window.addEventListener('beforeprint', () => { if (document.body.classList.contains('movemode') && paper()) paper().innerHTML = sheetHTML(false); });
+  window.addEventListener('afterprint', () => { if (document.body.classList.contains('movemode')) renderSheet(); });
   box.addEventListener('click', async e => {
     const b = e.target.closest('[data-mv]'); if (!b) return;
     const a = b.dataset.mv;
