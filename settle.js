@@ -44,10 +44,22 @@ const blank = () => ({
   items: presetItems(),
   bank: { name: '', no: '', holder: '' },
   payTo: { who: '부동산', bank: '', no: '', holder: '' },
-  office: '마포그랑자이(착한언니)부동산', agent: '', memo: ''
+  branch: 'mapo', memo: '',
+  fee: { tenant: '', tenantHow: 'dep', landlord: '' } // 중개수수료 (부가세 별도 입력액)
 });
+// 지점: 사무소 이름·담당·입금 계좌 고정
+const OFFICES = {
+  mapo: { label: '마포그랑자이', name: '마포그랑자이(착한언니)부동산', agent: '신혜선', bank: '국민', no: '043901-04068781', holder: '신혜선' },
+  sinchon: { label: '신촌자이엘라', name: '신촌자이엘라부동산공인중개사사무소', agent: '신수경', bank: '신한', no: '110-335-031811', holder: '신수경' }
+};
+const office = () => OFFICES[S.branch] || OFFICES.mapo;
+const VAT = 0.1;
 let S;
-try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS) || 'null') || {}); } catch (e) { S = blank(); }
+try {
+  const old = JSON.parse(localStorage.getItem(LS) || 'null') || {};
+  S = Object.assign(blank(), old);
+  S.fee = Object.assign(blank().fee, old.fee || {});
+} catch (e) { S = blank(); }
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
 const getK = k => k.split('.').reduce((o, p) => o?.[p], S);
 const setK = (k, v) => { const ps = k.split('.'); const last = ps.pop(); const o = ps.reduce((o, p) => o[p], S); o[last] = v; };
@@ -97,35 +109,41 @@ function calc() {
   const dep = N(S.deposit);
   const R = rentCalc();
   const items = S.items.filter(it => N(it.amt)).map(it => ({ ...it, v: N(it.amt), s: (it.dir === '+' ? 1 : -1) * N(it.amt) }));
+  // 중개수수료: 입력액 + 부가세 10%
+  const feeOf = v => { const base = N(v); const vat = Math.round(base * VAT); return { base, vat, total: base + vat }; };
+  const tFee = feeOf(S.fee.tenant), lFee = feeOf(S.fee.landlord);
+  if (tFee.base) items.push({ name: '중개수수료 (부가세 포함)', v: tFee.total, s: -tFee.total, how: S.fee.tenantHow === 'sep' ? 'sep' : 'dep', note: `${F(tFee.base)} + 부가세 ${F(tFee.vat)}` });
   const depItems = items.filter(it => it.how === 'dep');
   const sepItems = items.filter(it => it.how === 'sep');
   const handItems = items.filter(it => it.how === 'hand');
   const refund = dep + (R && !R.err ? R.signed : 0) + depItems.reduce((s, it) => s + it.s, 0);
   const sepNet = sepItems.reduce((s, it) => s + it.s, 0); // 음수 = 임차인이 낼 돈
-  return { dep, R, depItems, sepItems, handItems, refund, sepNet };
+  return { dep, R, depItems, sepItems, handItems, refund, sepNet, tFee, lFee };
 }
 
 // ================= 화면 =================
 const CSS = `
-body.movemode .wrap{max-width:1280px}
-.mv-grid{display:grid;grid-template-columns:minmax(0,1fr) 210mm;gap:16px;align-items:start}
-@media (max-width:1250px){.mv-grid{grid-template-columns:1fr}}
-.mv-form{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}
-.mv-form h3{font-size:13px;margin:12px 0 6px;padding-top:8px;border-top:1px solid var(--line)}
+body.movemode .wrap{max-width:1560px}
+.mv-grid{display:grid;grid-template-columns:minmax(480px,1fr) 210mm;gap:18px;align-items:start}
+@media (max-width:1340px){.mv-grid{grid-template-columns:1fr}.mv-form{max-width:760px}}
+.mv-form{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}
+.mv-form h3{font-size:15px;margin:18px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
 .mv-form h3:first-of-type{border-top:0;margin-top:0;padding-top:0}
-.mv-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 8px}
+.mv-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px}
 .mv-row .w2{grid-column:span 2}.mv-row .w4{grid-column:1/-1}
-.mv-form label{font-size:12px;color:var(--muted);display:block}
-.mv-form label > span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px}
-.mv-form input,.mv-form select{width:100%;height:32px;box-sizing:border-box;padding:4px 7px;font-size:13px;border:1px solid var(--line);border-radius:6px;font-family:inherit;background:#fff}
+.mv-form label{font-size:13px;color:#444;display:block}
+.mv-form label > span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:20px}
+.mv-form input,.mv-form select{width:100%;height:38px;box-sizing:border-box;padding:6px 9px;font-size:15px;border:1px solid #c9ced6;border-radius:6px;font-family:inherit;background:#fff;color:#111}
 .mv-form input.num{text-align:right}
-.mv-items{width:100%;border-collapse:collapse}
-.mv-items th,.mv-items td{border:0!important;padding:2px 3px!important;font-size:12px!important;font-weight:400;color:var(--muted)}
-.mv-items td input,.mv-items td select{height:30px}
-.mv-btns{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.mv-btns button{font-size:13px;padding:7px 12px}
-.mv-hint{font-size:12px;color:var(--muted);margin-top:4px}
-.mv-x{padding:2px 7px!important;font-size:12px!important}
+.mv-form button{font-size:14px;padding:7px 12px}
+.mv-item{display:grid;grid-template-columns:1.3fr 1fr 38px;gap:6px;padding:8px;margin-bottom:6px;border:1px solid var(--line);border-radius:8px;background:#fafbfc}
+.mv-item select:nth-of-type(2){grid-column:2/4}
+.mv-item input:nth-of-type(3){grid-column:1/-1}
+.mv-btns{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.mv-hint{font-size:13px;color:var(--muted);margin-top:6px;line-height:1.6}
+.mv-sub{font-size:13px;font-weight:600;color:#333;margin-top:4px}
+.mv-fixed{font-size:13.5px;line-height:1.5;padding:7px 10px;background:#f1f5fc;border-radius:6px;color:#223}
+.mv-x{padding:0!important;height:38px;font-size:14px!important}
 /* A4 정산서 */
 .mv-paper{background:#fff;border:1px solid var(--line);box-shadow:0 1px 6px rgba(0,0,0,.06)}
 .mv-sheet{width:210mm;min-height:297mm;box-sizing:border-box;padding:16mm 14mm;color:#111;font-size:12.5px}
@@ -165,15 +183,24 @@ function fld(label, key, o = {}) {
   return `<div${cls}><label><span title="${esc(label)}">${label}</span>${inp}</label></div>`;
 }
 
+const feeText = f => f.base ? `${F(f.base)} + 부가세 ${F(f.vat)} = <b>${F(f.total)}원</b>` : '부가세 10%는 자동으로 더합니다';
+const rentTxt = R => !R ? '' : R.err ? R.err : `${esc(R.kind)} ${esc(R.label)} : ${esc(R.formula)} = <b>${F(R.val)}원</b>`;
+function hints() {
+  const C = calc(), set = (id, h) => { const e = $m(id); if (e) e.innerHTML = h; };
+  set('mvFeeT', feeText(C.tFee)); set('mvFeeL', feeText(C.lFee)); set('mvRentCalc', rentTxt(C.R));
+}
 function formHTML() {
-  const r = S.rent;
-  const items = S.items.map((it, i) => `<tr>
-      <td style="width:26%"><input data-k="items.${i}.name" value="${esc(it.name)}" placeholder="항목"></td>
-      <td style="width:19%"><input data-k="items.${i}.amt" class="num" inputmode="numeric" value="${esc(it.amt)}" placeholder="0"></td>
-      <td style="width:17%"><select data-k="items.${i}.dir"><option value="-" ${it.dir === '-' ? 'selected' : ''}>− 임차인이 냄</option><option value="+" ${it.dir === '+' ? 'selected' : ''}>+ 임차인이 받음</option></select></td>
-      <td style="width:20%"><select data-k="items.${i}.how">${HOW.map(([a, b]) => `<option value="${a}" ${it.how === a ? 'selected' : ''}>${b}</option>`).join('')}</select></td>
-      <td><input data-k="items.${i}.note" value="${esc(it.note)}" placeholder="비고"></td>
-      <td style="width:28px"><button type="button" class="mv-x" data-mv="delItem" data-i="${i}" title="삭제">✕</button></td></tr>`).join('');
+  const r = S.rent, O = office(), C = calc();
+  const opt = (v, cur, label) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${label}</option>`;
+  const items = S.items.map((it, i) => `<div class="mv-item">
+      <input data-k="items.${i}.name" value="${esc(it.name)}" placeholder="항목 이름">
+      <input data-k="items.${i}.amt" class="num" inputmode="numeric" value="${esc(it.amt)}" placeholder="금액">
+      <button type="button" class="mv-x" data-mv="delItem" data-i="${i}" title="이 항목 삭제">✕</button>
+      <select data-k="items.${i}.dir">${opt('-', it.dir, '− 임차인이 냄')}${opt('+', it.dir, '+ 임차인이 받음')}</select>
+      <select data-k="items.${i}.how">${HOW.map(([a, b]) => opt(a, it.how, b)).join('')}</select>
+      <input data-k="items.${i}.note" value="${esc(it.note)}" placeholder="비고 (예: 현금인계)">
+    </div>`).join('');
+  const feeTxt = feeText;
   return `
   <div class="mv-btns">
     <button type="button" class="primary" data-mv="print">인쇄</button>
@@ -183,50 +210,58 @@ function formHTML() {
   </div>
   <h3>기본</h3>
   <div class="mv-row">
-    ${fld('물건 (제목에 들어감)', 'title', { w: 'w2', ph: '예: 행복빌라 302호' })}
-    ${fld('정산일', 'settleDate', { date: 1 })}
-    ${fld('퇴실일', 'moveOut', { date: 1 })}
-    ${fld('임대인', 'landlord', { ph: '성명' })}
-    ${fld('임차인 (퇴실)', 'tenant', { ph: '성명' })}
-    ${fld('보증금', 'deposit', { w: 'w2', num: 1, ph: '10,000,000 또는 1천만' })}
+    ${fld('지점', 'branch', { w: 'w2', opts: Object.entries(OFFICES).map(([k, o]) => [k, o.label]) })}
+    <div class="w2 mv-fixed">${esc(O.name)}<br>담당 ${esc(O.agent)} · ${esc(O.bank)} ${esc(O.no)}</div>
+    ${fld('물건 (제목에 들어감)', 'title', { w: 'w4', ph: '예: 행복빌라 302호' })}
+    ${fld('정산일', 'settleDate', { w: 'w2', date: 1 })}
+    ${fld('퇴실일', 'moveOut', { w: 'w2', date: 1 })}
+    ${fld('임대인', 'landlord', { w: 'w2', ph: '성명' })}
+    ${fld('임차인 (퇴실)', 'tenant', { w: 'w2', ph: '성명' })}
+    ${fld('보증금', 'deposit', { w: 'w4', num: 1, ph: '10,000,000 또는 1천만' })}
   </div>
   <h3>월세 정산</h3>
   <div class="mv-row">
-    ${fld('정산 방식', 'rent.mode', { w: 'w2', opts: [['none', '없음 (만기 퇴실)'], ['month', '일할 — 해당 월 일수로 나눔'], ['year', '일할 — 연 365일로 나눔']] })}
-    ${fld('월세', 'rent.amount', { num: 1, ph: '579,000' })}
-    ${fld('처리', 'rent.dir', { opts: [['+', '+ 임차인에게 돌려줌'], ['-', '− 보증금에서 공제']] })}
+    ${fld('정산 방식', 'rent.mode', { w: 'w4', opts: [['none', '없음 (만기 퇴실)'], ['month', '일할 — 해당 월 일수로 나눔'], ['year', '일할 — 연 365일로 나눔']] })}
     ${r.mode === 'none' ? '' : `
-    ${fld('기간 시작', 'rent.from', { date: 1 })}
-    ${fld('기간 끝 (포함)', 'rent.to', { date: 1 })}
-    ${r.mode === 'month' ? fld('나눌 일수', 'rent.div', { num: 1, ph: r.from ? `비우면 ${dim(r.from)}일` : '비우면 시작월 일수' }) : '<div></div>'}
-    ${fld('절사', 'rent.round', { opts: [['1', '1원 단위'], ['10', '10원 미만 절사'], ['100', '100원 미만 절사']] })}
-    <div class="w4 mv-hint">기간 자동 채우기: 입주일과 월세 방식을 고르고 버튼을 누르면 퇴실일 기준으로 이번 달 기간이 채워집니다.</div>
-    ${fld('입주일 (월세 기준일)', 'rent.moveIn', { date: 1 })}
-    ${fld('월세 방식', 'rent.pay', { opts: [['pre', '선불 (안 산 날 환급)'], ['post', '후불 (산 날 공제)']] })}
-    <div class="w2" style="display:flex;align-items:flex-end;gap:6px"><button type="button" data-mv="fillRent" style="height:32px;padding:0 10px;font-size:13px">입주일로 기간 채우기</button><span class="mv-hint" id="mvRentMsg"></span></div>`}
+    ${fld('월세', 'rent.amount', { w: 'w2', num: 1, ph: '579,000' })}
+    ${fld('처리', 'rent.dir', { w: 'w2', opts: [['+', '+ 임차인에게 돌려줌'], ['-', '− 보증금에서 공제']] })}
+    ${fld('기간 시작', 'rent.from', { w: 'w2', date: 1 })}
+    ${fld('기간 끝 (포함)', 'rent.to', { w: 'w2', date: 1 })}
+    ${r.mode === 'month' ? fld('나눌 일수', 'rent.div', { w: 'w2', num: 1, ph: r.from ? `비우면 ${dim(r.from)}일` : '비우면 시작월 일수' }) : ''}
+    ${fld('절사', 'rent.round', { w: 'w2', opts: [['1', '1원 단위'], ['10', '10원 미만 절사'], ['100', '100원 미만 절사']] })}
+    <div class="w4 mv-sub">기간 자동 채우기 — 입주일과 월세 방식을 고르고 버튼을 누르면 퇴실일 기준으로 기간이 채워집니다.</div>
+    ${fld('입주일 (월세 기준일)', 'rent.moveIn', { w: 'w2', date: 1 })}
+    ${fld('월세 방식', 'rent.pay', { w: 'w2', opts: [['pre', '선불 (안 산 날 환급)'], ['post', '후불 (산 날 공제)']] })}
+    <div class="w4" style="display:flex;align-items:center;gap:8px"><button type="button" data-mv="fillRent">입주일로 기간 채우기</button><span class="mv-hint" id="mvRentMsg"></span></div>
+    <div class="w4 mv-fixed" id="mvRentCalc">${rentTxt(C.R)}</div>`}
   </div>
   <h3>공과금·기타 정산</h3>
-  <table class="mv-items"><tr><th>항목</th><th>금액</th><th>방향</th><th>처리</th><th>비고</th><th></th></tr>${items}</table>
-  <div style="display:flex;gap:6px;margin-top:4px"><button type="button" data-mv="addItem" style="font-size:12px;padding:5px 10px">+ 항목 추가</button><button type="button" data-mv="presetItems" style="font-size:12px;padding:5px 10px">기본 항목으로 되돌리기</button></div>
-  <div class="mv-hint">· 보증금에서 정산: 반환 보증금에 더하거나 뺍니다. · 별도 입금: 임차인이 따로 입금(또는 받음)할 금액으로 모읍니다. · 인계: 정산서에 표시만 하고 합계에서 뺍니다 (예: 수도요금 다음 세입자 인계).</div>
+  ${items}
+  <div style="display:flex;gap:6px;margin-top:6px"><button type="button" data-mv="addItem">+ 항목 추가</button><button type="button" data-mv="presetItems">기본 항목으로 되돌리기</button></div>
+  <div class="mv-hint">· <b>보증금에서 정산</b>: 반환 보증금에 더하거나 뺍니다<br>· <b>별도 입금</b>: 임차인이 따로 입금(또는 받음)할 금액으로 모읍니다<br>· <b>다음 세입자 인계</b>: 정산서에 표시만 하고 합계에서 뺍니다</div>
+  <h3>중개수수료 (부가세 10% 자동)</h3>
+  <div class="mv-row">
+    ${fld('임차인 부담 — 중도퇴실 (부가세 빼고)', 'fee.tenant', { w: 'w2', num: 1, ph: '없으면 비움' })}
+    ${fld('처리', 'fee.tenantHow', { w: 'w2', opts: [['dep', '보증금에서 공제'], ['sep', '별도 입금']] })}
+    <div class="w4 mv-hint" id="mvFeeT">${feeTxt(C.tFee)}</div>
+    ${fld('임대인 부담 (부가세 빼고)', 'fee.landlord', { w: 'w2', num: 1, ph: '없으면 비움' })}
+    <div class="w2 mv-hint" id="mvFeeL" style="align-self:end;padding-bottom:8px">${feeTxt(C.lFee)}</div>
+  </div>
   <h3>계좌</h3>
   <div class="mv-row">
-    ${fld('보증금 반환 — 은행', 'bank.name', { ph: '신한' })}
+    <div class="w4 mv-sub">보증금 반환 계좌 (임차인)</div>
+    ${fld('은행', 'bank.name', { ph: '신한' })}
     ${fld('계좌번호', 'bank.no', { w: 'w2' })}
     ${fld('예금주', 'bank.holder')}
-    ${fld('별도 입금 받는 곳', 'payTo.who', { opts: [['부동산', '부동산'], ['임대인', '임대인']] })}
-    ${fld('은행', 'payTo.bank')}
-    ${fld('계좌번호', 'payTo.no')}
-    ${fld('예금주', 'payTo.holder')}
+    ${fld('별도 입금 받는 곳', 'payTo.who', { w: 'w2', opts: [['부동산', '부동산 (지점 계좌)'], ['임대인', '임대인']] })}
+    ${S.payTo.who === '임대인' ? `
+    ${fld('은행', 'payTo.bank', { w: 'w2' })}
+    ${fld('계좌번호', 'payTo.no', { w: 'w2' })}
+    ${fld('예금주', 'payTo.holder', { w: 'w2' })}` : `<div class="w2 mv-fixed" style="align-self:end">${esc(O.bank)} ${esc(O.no)} ${esc(O.holder)}</div>`}
   </div>
-  <h3>하단</h3>
-  <div class="mv-row">
-    ${fld('중개사무소', 'office', { w: 'w2' })}
-    ${fld('담당', 'agent', { ph: '성명' })}
-    <div></div>
-    ${fld('메모 (정산서 하단에 표시)', 'memo', { w: 'w4' })}
-  </div>
-  <div class="mv-hint">이 정산서의 이름·계좌는 이 PC 브라우저에만 저장되고 서버에는 올라가지 않습니다. 다 쓰면 '새 정산'으로 지우세요.</div>`;
+  <h3>메모</h3>
+  <div class="mv-row">${fld('정산서 하단에 표시', 'memo', { w: 'w4' })}</div>
+  <div class="mv-hint" style="margin-top:8px">이름·계좌는 이 PC 브라우저에만 저장되고 서버에는 올라가지 않습니다. 다 쓰면 '새 정산'으로 지우세요.</div>`;
 }
 
 const rowsL = C => {
@@ -237,16 +272,21 @@ const rowsL = C => {
 };
 // 오른쪽 표는 '임차인이 낼 돈'을 양수로 (받을 돈은 음수)
 const rowsR = C => [...C.sepItems.map(it => [it.name, -it.s, it.note || '']), ...C.handItems.map(it => [it.name, -it.s, (it.note ? it.note + ' · ' : '') + '인계 (합계 제외)'])];
+const officeAcct = () => { const O = office(); return `${O.bank} ${O.no} ${O.holder}`; };
 function sepLine(C) {
   const t = esc(S.tenant || '임차인');
-  const acct = [S.payTo.bank, S.payTo.no, S.payTo.holder && `예금주 ${S.payTo.holder}`].filter(Boolean).join(' ');
+  const acct = S.payTo.who === '부동산' ? officeAcct() : [S.payTo.bank, S.payTo.no, S.payTo.holder && `예금주 ${S.payTo.holder}`].filter(Boolean).join(' ');
   if (C.sepNet < 0) return `${t} 님이 ${esc(S.payTo.who)}에 입금할 금액 <b>${F(-C.sepNet)}원</b>${acct ? ` (${esc(acct)})` : ''}`;
   if (C.sepNet > 0) return `${t} 님이 ${esc(S.payTo.who)}에서 받을 금액 <b>${F(C.sepNet)}원</b>`;
   return '';
 }
+function feeLine(C) {
+  if (!C.lFee.base) return '';
+  return `임대인 ${esc(S.landlord)} 님이 부동산에 입금할 중개수수료 <b>${F(C.lFee.total)}원</b> (수수료 ${F(C.lFee.base)} + 부가세 ${F(C.lFee.vat)}) (${esc(officeAcct())})`;
+}
 
 function sheetHTML() {
-  const C = calc();
+  const C = calc(), O = office();
   const L = rowsL(C), R = rowsR(C);
   const n = Math.max(L.length, R.length, 5);
   const cell = (row) => row ? `<td>${esc(row[0])}</td><td class="r">${F(row[1])}</td><td class="muted">${esc(row[2])}</td>` : '<td>&nbsp;</td><td></td><td></td>';
@@ -256,7 +296,7 @@ function sheetHTML() {
     ${Array.from({ length: n }, (_, i) => `<tr>${cell(rows[i])}</tr>`).join('')}
     <tr class="tot"><td class="c">${totLabel}</td><td class="r">${F(tot)}</td><td></td></tr></table></div>`;
   const bankLine = [S.bank.name, S.bank.no, S.bank.holder && `예금주 ${S.bank.holder}`].filter(Boolean).join(' ');
-  const sl = sepLine(C);
+  const sl = sepLine(C), fl = feeLine(C);
   return `<div class="mv-sheet">
     <h1>${esc(S.title || '　　　　')} 이사정산</h1>
     <table class="meta"><tr><td>정산일 : ${korDate(S.settleDate)}</td><td style="text-align:right">퇴실일 : ${korDate(S.moveOut) || '　'}</td></tr>
@@ -268,6 +308,7 @@ function sheetHTML() {
     <div class="big"><span>보증금 반환금액 (임대인 → 임차인)</span><span>${F(C.refund)}원</span></div>
     <div class="line">보증금 반환 계좌 : ${esc(bankLine) || '　'}</div>
     ${sl ? `<div class="line">${sl}</div>` : ''}
+    ${fl ? `<div class="line">${fl}</div>` : ''}
     ${C.R?.err ? `<div class="line muted">월세 정산: ${C.R.err}</div>` : ''}
     ${S.memo ? `<div class="line">비고 : ${esc(S.memo)}</div>` : ''}
     <div class="line muted" style="margin-top:14px">위 금액으로 정산하였음을 확인합니다.</div>
@@ -275,7 +316,7 @@ function sheetHTML() {
       <div>반환받은 사람 (임차인) : ${esc(S.tenant)} <span style="float:right">(서명)</span></div>
       <div>임대인 : ${esc(S.landlord)} <span style="float:right">(서명)</span></div>
     </div>
-    <div class="foot">${korDate(S.settleDate)}<br><br><b>${esc(S.office)}</b>${S.agent ? ' ' + esc(S.agent) : ''}</div>
+    <div class="foot">${korDate(S.settleDate)}<br><br><b>${esc(O.name)}</b> ${esc(O.agent)}</div>
   </div>`;
 }
 
@@ -303,7 +344,7 @@ function bind() {
   box.addEventListener('input', e => {
     const k = e.target.getAttribute('data-k'); if (!k) return;
     setK(k, e.target.value); save();
-    if (k === 'rent.mode' || k === 'rent.from') { renderForm(); }
+    if (['rent.mode', 'rent.from', 'branch', 'payTo.who'].includes(k)) renderForm(); else hints();
     clearTimeout(bind.t); bind.t = setTimeout(renderSheet, 120);
   });
   box.addEventListener('change', e => { // 금액 칸은 쉼표로 정리
@@ -375,13 +416,15 @@ function buildXlsx() {
   put(r, 0, `보증금 반환 계좌 : ${[S.bank.name, S.bank.no, S.bank.holder && '예금주 ' + S.bank.holder].filter(Boolean).join(' ')}`); merges.push(`A${r}:F${r}`); r++;
   const sl = sepLine(C).replace(/<[^>]+>/g, '');
   if (sl) { put(r, 0, sl); merges.push(`A${r}:F${r}`); r++; }
+  const fl = feeLine(C).replace(/<[^>]+>/g, '');
+  if (fl) { put(r, 0, fl); merges.push(`A${r}:F${r}`); r++; }
   if (S.memo) { put(r, 0, `비고 : ${S.memo}`); merges.push(`A${r}:F${r}`); r++; }
   r++;
   put(r, 0, '위 금액으로 정산하였음을 확인합니다.'); merges.push(`A${r}:F${r}`); r += 2;
   put(r, 0, `반환받은 사람 (임차인) : ${S.tenant || ''}        (서명)`); merges.push(`A${r}:C${r}`);
   put(r, 3, `임대인 : ${S.landlord || ''}        (서명)`); merges.push(`D${r}:F${r}`); r += 2;
   put(r, 0, korDate(S.settleDate)); merges.push(`A${r}:F${r}`); r++;
-  put(r, 0, `${S.office || ''} ${S.agent || ''}`.trim(), 6); merges.push(`A${r}:F${r}`);
+  put(r, 0, `${office().name} ${office().agent}`, 6); merges.push(`A${r}:F${r}`);
   const center = new Set();
   const sheetRows = rows.map((cells, ri) => cells ? `<row r="${ri}">${cells.map((c, ci) => {
     if (!c) return '';
