@@ -170,6 +170,9 @@ body.movemode .wrap{max-width:1560px}
 .mv-sheet .bank{display:flex;align-items:center;gap:14px;border:1.5px solid #111;padding:12px 14px;margin:0 0 10px}
 .mv-sheet .bank .bl{font-size:13px;font-weight:700;white-space:nowrap;padding-right:14px;border-right:1px solid #999}
 .mv-sheet .bank .bv{font-size:18px;font-weight:700;letter-spacing:.3px}
+.mv-sheet .feeacct{display:flex;align-items:center;gap:12px;background:#fff3a8;border:1.5px solid #111;padding:9px 12px;margin:6px 0 12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.mv-sheet .feeacct .bl{font-size:13px;font-weight:700;white-space:nowrap;padding-right:12px;border-right:1px solid #999}
+.mv-sheet .feeacct .bv{font-size:17px;font-weight:700;letter-spacing:.3px}
 .mv-sheet table.fee{margin-bottom:2px}
 .mv-sheet .sign{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}
 .mv-sheet .sign div{border-bottom:1px solid #111;padding:16px 0 4px;font-size:13px}
@@ -311,7 +314,7 @@ function sheetHTML() {
     <colgroup><col style="width:27%"><col style="width:15%"><col style="width:15%"><col style="width:16%"><col></colgroup>
     <tr><th>구분</th><th>수수료</th><th>부가세 (10%)</th><th>합계</th><th>정산 방법</th></tr>
     ${FR.map(f => `<tr><td>${esc(f[0])}</td><td class="r">${F(f[1])}</td><td class="r">${F(f[2])}</td><td class="r"><b>${F(f[3])}</b></td><td class="c">${esc(f[4])}</td></tr>`).join('')}
-    </table><div class="line muted">중개수수료 입금 계좌 : ${esc(officeAcct())}</div>` : '';
+    </table><div class="feeacct"><span class="bl">중개수수료 입금 계좌</span><span class="bv">${esc(officeAcct())}</span></div>` : '';
   return `<div class="mv-sheet">
     <h1>${esc(S.title || '　　　　')} 이사정산</h1>
     <table class="meta"><tr><td>정산일 : ${korDate(S.settleDate)}</td><td style="text-align:right">퇴실일 : ${korDate(S.moveOut) || '　'}</td></tr>
@@ -509,7 +512,7 @@ function buildXlsx() {
     put(r, 0, '중개수수료', 6); merges.push(`A${r}:F${r}`); r++;
     ['구분', '수수료', '부가세 (10%)', '합계', '정산 방법', ''].forEach((t, c) => put(r, c, t, 2)); merges.push(`E${r}:F${r}`); r++;
     FR.forEach(f => { put(r, 0, f[0], 1); put(r, 1, f[1], 4); put(r, 2, f[2], 4); put(r, 3, f[3], 5); put(r, 4, f[4], 7); put(r, 5, '', 1); merges.push(`E${r}:F${r}`); r++; });
-    put(r, 0, `중개수수료 입금 계좌 : ${officeAcct()}`); merges.push(`A${r}:F${r}`); r += 2;
+    put(r, 0, '중개수수료 입금 계좌', 7); put(r, 1, officeAcct(), 8); merges.push(`B${r}:F${r}`); ['', '', '', ''].forEach((_, k) => put(r, 2 + k, '', 8)); r += 2;
   }
   put(r, 0, '보증금 반환금액 (임대인 → 임차인)' + (C.feeDed ? `  ※ 정산 합계 ${F(C.base)} − 중개수수료 ${F(C.feeDed)}` : ''), 7); merges.push(`A${r}:C${r}`); put(r, 1, '', 1); put(r, 2, '', 1);
   put(r, 3, C.refund, 5); merges.push(`D${r}:F${r}`); put(r, 4, '', 1); put(r, 5, '', 1); r++;
