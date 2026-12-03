@@ -112,13 +112,14 @@ function calc() {
   // 중개수수료: 입력액 + 부가세 10%
   const feeOf = v => { const base = N(v); const vat = Math.round(base * VAT); return { base, vat, total: base + vat }; };
   const tFee = feeOf(S.fee.tenant), lFee = feeOf(S.fee.landlord);
-  if (tFee.base) items.push({ name: '중개수수료 (부가세 포함)', v: tFee.total, s: -tFee.total, how: S.fee.tenantHow === 'sep' ? 'sep' : 'dep', note: `${F(tFee.base)} + 부가세 ${F(tFee.vat)}` });
   const depItems = items.filter(it => it.how === 'dep');
   const sepItems = items.filter(it => it.how === 'sep');
   const handItems = items.filter(it => it.how === 'hand');
-  const refund = dep + (R && !R.err ? R.signed : 0) + depItems.reduce((s, it) => s + it.s, 0);
+  const base = dep + (R && !R.err ? R.signed : 0) + depItems.reduce((s, it) => s + it.s, 0); // 보증금 정산 합계
+  const feeDed = tFee.base && S.fee.tenantHow !== 'sep' ? tFee.total : 0; // 임차인 수수료를 보증금에서 뺄 때
+  const refund = base - feeDed;
   const sepNet = sepItems.reduce((s, it) => s + it.s, 0); // 음수 = 임차인이 낼 돈
-  return { dep, R, depItems, sepItems, handItems, refund, sepNet, tFee, lFee };
+  return { dep, R, depItems, sepItems, handItems, base, feeDed, refund, sepNet, tFee, lFee };
 }
 
 // ================= 화면 =================
@@ -163,6 +164,11 @@ body.movemode .wrap{max-width:1560px}
 .mv-sheet .tot td{font-weight:700;background:#fafbfc}
 .mv-sheet .big{margin:12px 0;border:2px solid #111;padding:10px 12px;font-size:15px;display:flex;justify-content:space-between;font-weight:700}
 .mv-sheet .line{margin:6px 0;font-size:13px}
+.mv-sheet .big small{display:block;font-size:11.5px;font-weight:400;color:#555;margin-top:2px}
+.mv-sheet .bank{display:flex;align-items:center;gap:14px;border:1.5px solid #111;padding:12px 14px;margin:0 0 10px}
+.mv-sheet .bank .bl{font-size:13px;font-weight:700;white-space:nowrap;padding-right:14px;border-right:1px solid #999}
+.mv-sheet .bank .bv{font-size:18px;font-weight:700;letter-spacing:.3px}
+.mv-sheet table.fee{margin-bottom:2px}
 .mv-sheet .sign{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}
 .mv-sheet .sign div{border-bottom:1px solid #111;padding:16px 0 4px;font-size:13px}
 .mv-sheet .foot{margin-top:26px;text-align:center;font-size:13px}
@@ -278,10 +284,14 @@ function sepLine(C) {
   if (C.sepNet > 0) return `${t} 님이 ${esc(S.payTo.who)}에서 받을 금액 <b>${F(C.sepNet)}원</b>`;
   return '';
 }
-function feeLine(C) {
-  if (!C.lFee.base) return '';
-  return `임대인 ${esc(S.landlord)} 님이 부동산에 입금할 중개수수료 <b>${F(C.lFee.total)}원</b> (수수료 ${F(C.lFee.base)} + 부가세 ${F(C.lFee.vat)}) (${esc(officeAcct())})`;
+// 중개수수료 표의 줄: [구분, 수수료, 부가세, 합계, 정산 방법]
+function feeRows(C) {
+  const rows = [];
+  if (C.tFee.base) rows.push([`임차인 ${S.tenant || ''} (중도퇴실)`.replace('  ', ' '), C.tFee.base, C.tFee.vat, C.tFee.total, S.fee.tenantHow === 'sep' ? '부동산 계좌로 입금' : '보증금에서 공제']);
+  if (C.lFee.base) rows.push([`임대인 ${S.landlord || ''}`.trim(), C.lFee.base, C.lFee.vat, C.lFee.total, '부동산 계좌로 입금']);
+  return rows;
 }
+const bankText = () => [S.bank.name, S.bank.no, S.bank.holder && `예금주 ${S.bank.holder}`].filter(Boolean).join('  ');
 
 function sheetHTML() {
   const C = calc(), O = office();
@@ -293,20 +303,24 @@ function sheetHTML() {
     <tr><th>내용</th><th>금액</th><th>비고</th></tr>
     ${Array.from({ length: n }, (_, i) => `<tr>${cell(rows[i])}</tr>`).join('')}
     <tr class="tot"><td class="c">${totLabel}</td><td class="r">${F(tot)}</td><td></td></tr></table></div>`;
-  const bankLine = [S.bank.name, S.bank.no, S.bank.holder && `예금주 ${S.bank.holder}`].filter(Boolean).join(' ');
-  const sl = sepLine(C), fl = feeLine(C);
+  const sl = sepLine(C), FR = feeRows(C);
+  const feeTbl = FR.length ? `<div class="cap" style="margin-top:4px">중개수수료</div><table class="fee">
+    <colgroup><col style="width:27%"><col style="width:15%"><col style="width:15%"><col style="width:16%"><col></colgroup>
+    <tr><th>구분</th><th>수수료</th><th>부가세 (10%)</th><th>합계</th><th>정산 방법</th></tr>
+    ${FR.map(f => `<tr><td>${esc(f[0])}</td><td class="r">${F(f[1])}</td><td class="r">${F(f[2])}</td><td class="r"><b>${F(f[3])}</b></td><td class="c">${esc(f[4])}</td></tr>`).join('')}
+    </table><div class="line muted">중개수수료 입금 계좌 : ${esc(officeAcct())}</div>` : '';
   return `<div class="mv-sheet">
     <h1>${esc(S.title || '　　　　')} 이사정산</h1>
     <table class="meta"><tr><td>정산일 : ${korDate(S.settleDate)}</td><td style="text-align:right">퇴실일 : ${korDate(S.moveOut) || '　'}</td></tr>
     <tr><td>임대인 : ${esc(S.landlord)}</td><td style="text-align:right">임차인 : ${esc(S.tenant)}</td></tr></table>
     <div class="two">
-      ${tbl('퇴실시 받을 내역 (보증금 정산)', L, '합계금액', C.refund)}
+      ${tbl('퇴실시 받을 내역 (보증금 정산)', L, '합계금액', C.base)}
       ${tbl('퇴실시 지불해야 할 관리비 정산내역', R, '총계', -C.sepNet)}
     </div>
-    <div class="big"><span>보증금 반환금액 (임대인 → 임차인)</span><span>${F(C.refund)}원</span></div>
-    <div class="line">보증금 반환 계좌 : ${esc(bankLine) || '　'}</div>
+    ${feeTbl}
+    <div class="big"><span>보증금 반환금액 (임대인 → 임차인)${C.feeDed ? `<small>정산 합계 ${F(C.base)} − 중개수수료 ${F(C.feeDed)}</small>` : ''}</span><span>${F(C.refund)}원</span></div>
+    <div class="bank"><span class="bl">보증금 반환 계좌</span><span class="bv">${esc(bankText()) || '&nbsp;'}</span></div>
     ${sl ? `<div class="line">${sl}</div>` : ''}
-    ${fl ? `<div class="line">${fl}</div>` : ''}
     ${C.R?.err ? `<div class="line muted">월세 정산: ${C.R.err}</div>` : ''}
     ${S.memo ? `<div class="line">비고 : ${esc(S.memo)}</div>` : ''}
     <div class="line muted" style="margin-top:14px">위 금액으로 정산하였음을 확인합니다.</div>
@@ -486,15 +500,20 @@ function buildXlsx() {
     put(r, 0, a ? a[0] : '', 1); put(r, 1, a ? a[1] : '', a ? 4 : 1); put(r, 2, a ? a[2] : '', 1);
     put(r, 3, b ? b[0] : '', 1); put(r, 4, b ? b[1] : '', b ? 4 : 1); put(r, 5, b ? b[2] : '', 1);
   }
-  put(r, 0, '합계금액', 7); put(r, 1, C.refund, 5); put(r, 2, '', 1);
+  put(r, 0, '합계금액', 7); put(r, 1, C.base, 5); put(r, 2, '', 1);
   put(r, 3, '총계', 7); put(r, 4, -C.sepNet, 5); put(r, 5, '', 1); r += 2;
-  put(r, 0, '보증금 반환금액 (임대인 → 임차인)', 7); merges.push(`A${r}:C${r}`); put(r, 1, '', 1); put(r, 2, '', 1);
+  const FR = feeRows(C);
+  if (FR.length) {
+    put(r, 0, '중개수수료', 6); merges.push(`A${r}:F${r}`); r++;
+    ['구분', '수수료', '부가세 (10%)', '합계', '정산 방법', ''].forEach((t, c) => put(r, c, t, 2)); merges.push(`E${r}:F${r}`); r++;
+    FR.forEach(f => { put(r, 0, f[0], 1); put(r, 1, f[1], 4); put(r, 2, f[2], 4); put(r, 3, f[3], 5); put(r, 4, f[4], 7); put(r, 5, '', 1); merges.push(`E${r}:F${r}`); r++; });
+    put(r, 0, `중개수수료 입금 계좌 : ${officeAcct()}`); merges.push(`A${r}:F${r}`); r += 2;
+  }
+  put(r, 0, '보증금 반환금액 (임대인 → 임차인)' + (C.feeDed ? `  ※ 정산 합계 ${F(C.base)} − 중개수수료 ${F(C.feeDed)}` : ''), 7); merges.push(`A${r}:C${r}`); put(r, 1, '', 1); put(r, 2, '', 1);
   put(r, 3, C.refund, 5); merges.push(`D${r}:F${r}`); put(r, 4, '', 1); put(r, 5, '', 1); r++;
-  put(r, 0, `보증금 반환 계좌 : ${[S.bank.name, S.bank.no, S.bank.holder && '예금주 ' + S.bank.holder].filter(Boolean).join(' ')}`); merges.push(`A${r}:F${r}`); r++;
+  put(r, 0, '보증금 반환 계좌', 7); put(r, 1, bankText(), 8); merges.push(`B${r}:F${r}`); ['', '', '', ''].forEach((_, k) => put(r, 2 + k, '', 8)); r++;
   const sl = sepLine(C).replace(/<[^>]+>/g, '');
   if (sl) { put(r, 0, sl); merges.push(`A${r}:F${r}`); r++; }
-  const fl = feeLine(C).replace(/<[^>]+>/g, '');
-  if (fl) { put(r, 0, fl); merges.push(`A${r}:F${r}`); r++; }
   if (S.memo) { put(r, 0, `비고 : ${S.memo}`); merges.push(`A${r}:F${r}`); r++; }
   r++;
   put(r, 0, '위 금액으로 정산하였음을 확인합니다.'); merges.push(`A${r}:F${r}`); r += 2;
@@ -519,11 +538,11 @@ function buildXlsx() {
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>
-<fonts count="3"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="18"/><name val="맑은 고딕"/></font></fonts>
+<fonts count="4"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="18"/><name val="맑은 고딕"/></font><font><b/><sz val="14"/><name val="맑은 고딕"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F3F6"/></patternFill></fill></fills>
 <borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders>
 <cellStyleXfs count="1"><xf/></cellStyleXfs>
-<cellXfs count="8">
+<cellXfs count="9">
 <xf/>
 <xf borderId="1" applyBorder="1"><alignment vertical="center"/></xf>
 <xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
@@ -532,6 +551,7 @@ function buildXlsx() {
 <xf numFmtId="164" fontId="1" borderId="1" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
 <xf fontId="1" applyFont="1"/>
 <xf fontId="1" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf fontId="3" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
 </cellXfs></styleSheet>`;
   const blob = zip([
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
