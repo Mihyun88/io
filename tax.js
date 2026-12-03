@@ -3,20 +3,16 @@
 (function () {
 'use strict';
 
-// ================= 규정 (기준일 2026-12-03) =================
-const RULE_DATE = '2026.12.03';
-const RULE_NOTES = [
-  '다주택 양도세 중과: 2026.5.10 양도분부터 재개(2주택 +20%p, 3주택 이상 +30%p, 장기보유특별공제 배제)',
-  '2026.12.2 국회 통과: 조정지역 중과 가산세율 2027년 양도분 +5/+10%p, 2028년 +10/+15%p, 2029년부터 +20/+30%p',
-  '1세대1주택 장기보유특별공제: 2027년까지 보유4%+거주4%(최대 80%), 2028년 보유2%+거주6%(공제액 한도 20억), 2029년부터 거주8%만(한도 10억) — 세부 요건은 시행령 확인',
-  '조정지역 일시적 2주택: 2026.8.4 이후 신규 취득 + 2026.10.1 이후 양도분은 처분기한 3년 → 2년(아파트)',
-  '조정대상지역: 서울 전역 + 경기 12곳(2025.10.16~). 2026.12.31 만료분 연장 여부는 12월 결정 예정',
-  '수도권·규제지역 주담대: 시가 15억 이하 6억 / 15~25억 4억 / 25억 초과 2억, 스트레스 DSR 가산 3.0%p',
-  '증여세 공제: 성년 자녀 5천만(10년), 미성년 2천만, 배우자 6억, 혼인·출산 추가 1억'
-];
-const SEOUL_GU = ['종로','중구','용산','성동','광진','동대문','중랑','성북','강북','도봉','노원','은평','서대문','마포','양천','강서','구로','금천','영등포','동작','관악','서초','강남','송파','강동'];
-const SEOUL_CORE = ['강남','서초','송파','용산'];
-const GG_ADJ = ['과천','광명','분당','수정구','중원','영통','장안','팔달','동안','수지','의왕','하남'];
+// ================= 규정 — 세율표는 taxrules.js (시행일별) =================
+const RU = window.GS_TAX_RULES;
+if (!RU) throw new Error('taxrules.js(세율표)를 불러오지 못했습니다');
+// 시행일 목록에서 그 날짜에 적용되는 항목 (없으면 첫 항목)
+const at = (list, date) => { const d = date || today(); let hit = list[0]; for (const x of list) if ((x.시행 || '0000') <= d) hit = x; return hit; };
+const RULE_DATE = RU.확인일.replace(/-/g, '.');
+const RULE_NOTES = RU.요약;
+const SEOUL_GU = RU.조정지역.서울;
+const SEOUL_CORE = RU.조정지역.서울핵심;
+const GG_ADJ = RU.조정지역.경기;
 
 // ================= 숫자·날짜 =================
 // "20억", "20억 5천", "20.5억", "3,000만", "5000"(만원 단위) 모두 받는다
@@ -74,10 +70,11 @@ function adjAuto(addr, date) {
   const isSeoul = /서울/.test(addr) || SEOUL_GU.some(x => addr.includes(x + '구'));
   if (isSeoul) {
     const g = guOf(addr);
-    if (SEOUL_CORE.includes(g) && date >= '2016-11-03') return true;
-    return (date >= '2016-11-03' && date <= '2023-01-04') || date >= '2025-10-16';
+    const A = RU.조정지역;
+    if (SEOUL_CORE.includes(g) && date >= A.서울핵심시작) return true;
+    return A.서울전역기간.some(([s, e]) => date >= s && (!e || date <= e));
   }
-  if (GG_ADJ.some(x => addr.includes(x)) && date >= '2025-10-16') return true;
+  if (GG_ADJ.some(x => addr.includes(x)) && date >= RU.조정지역.경기시작) return true;
   return false;
 }
 const hAddr = h => [h.addr, h.fullAddr].filter(Boolean).join(' '); // 불러오기로 얻은 시·구 포함 주소도 함께
@@ -85,14 +82,14 @@ const adjNow = (h, date) => h.adjNow === 'y' ? true : h.adjNow === 'n' ? false :
 const adjAcq = h => h.adjAcq === 'y' ? true : h.adjAcq === 'n' ? false : adjAuto(hAddr(h), h.acqDate);
 
 // ================= 세율표 =================
-const PIT = [[1400e4, .06, 0], [5000e4, .15, 126e4], [8800e4, .24, 576e4], [15e7, .35, 1544e4], [3e8, .38, 1994e4], [5e8, .40, 2594e4], [10e8, .42, 3594e4], [Infinity, .45, 6594e4]];
-const GIFT = [[1e8, .1, 0], [5e8, .2, 1e7], [10e8, .3, 6e7], [30e8, .4, 1.6e8], [Infinity, .5, 4.6e8]];
+const PIT = date => at(RU.소득세율, date).표;
+const GIFT = date => at(RU.증여세율, date).표;
 const prog = (base, tbl) => { if (base <= 0) return 0; const b = tbl.find(t => base <= t[0]); return base * b[1] - b[2]; };
 const topRate = (base, tbl) => base <= 0 ? 0 : tbl.find(t => base <= t[0])[1];
 
 // ================= 취득세 =================
 // houses: 취득 후 세대 주택 수(이번 주택 포함)
-function acqTax({ price, area, offi, houses, adj, tempTwo, firstHome, gift, giftHeavyOk, pub }) {
+function acqTax({ price, area, offi, houses, adj, tempTwo, firstHome, gift, giftHeavyOk, pub, acqDate }) {
   const notes = [];
   let r, edu, rural;
   const big = (area || 0) > 85;
@@ -100,19 +97,21 @@ function acqTax({ price, area, offi, houses, adj, tempTwo, firstHome, gift, gift
     r = .04; edu = .004; rural = .002;
     notes.push('오피스텔 취득세 4% + 농특세 0.2% + 지방교육세 0.4% = 4.6% (면적·주택 수 무관)');
   } else if (gift) {
-    const heavy = adj && (pub || 0) >= 3e8 && !giftHeavyOk;
-    if (heavy) { r = .12; edu = .004; rural = big ? .01 : 0; notes.push('조정지역·공시가격 3억 이상 주택 증여 → 12% 중과 (지방세법 13조의2)'); }
+    const GH = RU.취득세.증여중과;
+    const heavy = adj && (pub || 0) >= GH.공시가기준 && !giftHeavyOk;
+    if (heavy) { r = GH.세율; edu = .004; rural = big ? .01 : 0; notes.push('조정지역·공시가격 3억 이상 주택 증여 → 12% 중과 (지방세법 13조의2)'); }
     else { r = .035; edu = .003; rural = big ? .002 : 0; notes.push(giftHeavyOk && adj && pub >= 3e8 ? '1세대1주택자가 배우자·직계비속에게 증여 → 중과 제외 3.5%' : '증여 취득세 3.5%'); }
     notes.push('증여 취득세 과세표준은 시가인정액(매매사례가액 등)');
   } else {
     let n = houses || 1;
     if (tempTwo && n === 2) { n = 1; notes.push('일시적 2주택(종전 주택 처분 예정) → 1주택 세율 적용'); }
     let heavy = 0;
-    if (adj && n === 2) heavy = .08; else if (adj && n >= 3) heavy = .12;
-    else if (!adj && n === 3) heavy = .08; else if (!adj && n >= 4) heavy = .12;
+    const HV = RU.취득세.중과;
+    if (adj && n === 2) heavy = HV.조정2주택; else if (adj && n >= 3) heavy = HV.조정3주택;
+    else if (!adj && n === 3) heavy = HV.비조정3주택; else if (!adj && n >= 4) heavy = HV.비조정4주택;
     if (heavy) {
-      r = heavy; edu = .004; rural = big ? (heavy === .08 ? .006 : .01) : 0;
-      notes.push(`${adj ? '조정지역' : '비조정지역'} ${n}주택 취득 → ${heavy * 100}% 중과`);
+      r = heavy; edu = .004; rural = big ? (heavy < .1 ? .006 : .01) : 0;
+      notes.push(`${adj ? '조정지역' : '비조정지역'} ${n}주택 취득 → ${Math.round(heavy * 100)}% 중과`);
     } else {
       if (price <= 6e8) r = .01;
       else if (price <= 9e8) r = Math.round((price / 1e8 * 2 / 3 - 3) * 100) / 10000;
@@ -124,10 +123,13 @@ function acqTax({ price, area, offi, houses, adj, tempTwo, firstHome, gift, gift
   }
   const acq = price * r;
   let relief = 0;
-  if (!offi && !gift && firstHome && price <= 12e8 && (houses || 1) === 1) {
-    relief = Math.min(acq, 200e4);
-    notes.push('생애최초 취득세 감면 최대 200만원 (12억 이하, 2028년까지). 2027년 개편안(청년 300만, 주거용 오피스텔 포함)은 확정 여부 확인');
-  } else if (firstHome && price > 12e8) notes.push('생애최초 감면은 12억 초과 주택에 적용 안 됨');
+  const FH = at(RU.취득세.생애최초, acqDate);
+  const fhOn = !FH.종료 || (acqDate || today()) <= FH.종료;
+  if (!offi && !gift && firstHome && fhOn && price <= FH.가격한도 && (houses || 1) === 1) {
+    relief = Math.min(acq, FH.감면한도);
+    notes.push(`생애최초 취득세 감면 최대 ${W(FH.감면한도).replace('원', '')}원 (${W(FH.가격한도).replace('원', '')} 이하${FH.종료 ? `, ${FH.종료.slice(0, 4)}년까지` : ''}). 2027년 개편안(청년 300만, 주거용 오피스텔 포함)은 확정 여부 확인`);
+  } else if (firstHome && !fhOn) notes.push(`생애최초 감면 기한(${FH.종료}) 지남 — 연장 여부 확인`);
+  else if (firstHome && price > FH.가격한도) notes.push(`생애최초 감면은 ${W(FH.가격한도).replace('원', '')} 초과 주택에 적용 안 됨`);
   const res = { r, acq: acq - relief, edu: price * edu, rural: price * rural, relief, notes };
   res.total = res.acq + res.edu + res.rural;
   return res;
@@ -136,7 +138,7 @@ function acqTax({ price, area, offi, houses, adj, tempTwo, firstHome, gift, gift
 // ================= 중개보수 (서울, 상한) =================
 function brokerFee(price, kind = 'apt', area = 0) {
   if (kind === 'offi') return { fee: price * (area <= 85 ? .005 : .009), rate: area <= 85 ? .005 : .009, note: area <= 85 ? '주거용 오피스텔(85㎡ 이하) 매매 0.5% 상한' : '오피스텔(85㎡ 초과) 0.9% 이내 협의' };
-  const T = [[5e7, .006, 25e4], [2e8, .005, 80e4], [9e8, .004], [12e8, .005], [15e8, .006], [Infinity, .007]];
+  const T = RU.중개보수;
   const t = T.find(x => price < x[0]);
   const fee = t[2] ? Math.min(price * t[1], t[2]) : price * t[1];
   return { fee, rate: t[1], note: `매매 ${P(t[1])} 상한 (서울시 조례, 협의 가능)` };
@@ -156,33 +158,29 @@ function regFees(price, pub, bondDisc, legal) {
 function checkTemp(old, nw, saleDate) {
   if (!old.acqDate || !nw.acqDate) return null;
   if (nw.acqDate < addYears(old.acqDate, 1)) return null; // 종전 취득 1년 이후 신규 취득
-  const two = nw.type === 'apt' && adjNow(old, saleDate) && adjAcq(nw) && nw.acqDate >= '2026-08-04' && saleDate >= '2026-10-01';
-  const win = two ? 2 : 3;
+  const TT = RU.일시적2주택;
+  const two = nw.type === 'apt' && adjNow(old, saleDate) && adjAcq(nw) && nw.acqDate >= TT.단축_신규취득일 && saleDate >= TT.단축_양도일;
+  const win = two ? TT.단축년 : TT.기본년;
   const dead = addYears(nw.acqDate, win);
   return saleDate <= dead ? { win, dead } : { win, dead, late: true };
 }
 function surcharge(n, saleDate) {
-  if (saleDate < '2026-05-10') return 0;
-  const y = yearOf(saleDate);
-  const t = y <= 2026 ? [.2, .3] : y === 2027 ? [.05, .1] : y === 2028 ? [.1, .15] : [.2, .3];
-  return n >= 3 ? t[1] : t[0];
+  const t = at(RU.중과가산, saleDate);
+  return n >= 3 ? t.삼주택 : t.이주택;
 }
-function ltdOne(holdY, resY, saleDate) { // 1세대1주택 표2
-  const y = yearOf(saleDate);
-  if (y <= 2027) {
-    const h = holdY >= 3 ? Math.min(.4, .04 * holdY) : 0;
-    const r = resY >= 2 ? (resY < 3 ? .08 : Math.min(.4, .04 * resY)) : 0;
-    return { rate: h + r, cap: Infinity, txt: `보유 ${holdY}년 ${P(h)} + 거주 ${resY}년 ${P(r)}` };
-  }
-  if (y === 2028) {
-    const h = holdY >= 3 ? Math.min(.2, .02 * holdY) : 0;
-    const r = resY >= 2 ? Math.min(.6, .06 * resY) : 0;
-    return { rate: Math.min(.8, h + r), cap: 20e8, txt: `2028년 개정: 보유 ${holdY}년 ${P(h)} + 거주 ${resY}년 ${P(r)} (공제액 한도 20억)` };
-  }
-  const r = resY >= 2 ? Math.min(.8, .08 * resY) : 0;
-  return { rate: r, cap: 10e8, txt: `2029년 개정: 거주 ${resY}년 × 8% = ${P(r)} (보유 공제 폐지, 한도 10억)` };
+const eok = n => W(n).replace(/원$/, '');
+function ltdOne(holdY, resY, saleDate) { // 1세대1주택 표2 (양도일 기준 규정)
+  const L = at(RU.일주택장특, saleDate);
+  const h = L.보유율 && holdY >= 3 ? Math.min(L.보유한도, L.보유율 * holdY) : 0;
+  const r = resY >= 2 ? Math.min(L.거주한도, L.거주율 * resY) : 0;
+  const rate = Math.min(L.합계한도, h + r), cap = L.공제한도 || Infinity;
+  const pre = L.이름 ? `${L.이름}: ` : '';
+  const txt = L.보유율
+    ? `${pre}보유 ${holdY}년 ${P(h)} + 거주 ${resY}년 ${P(r)}${L.공제한도 ? ` (공제액 한도 ${eok(L.공제한도)})` : ''}`
+    : `${pre}거주 ${resY}년 × ${P(L.거주율)} = ${P(r)} (보유 공제 폐지${L.공제한도 ? `, 한도 ${eok(L.공제한도)}` : ''})`;
+  return { rate, cap, txt };
 }
-const ltdGen = holdY => holdY >= 3 ? Math.min(.3, .06 + .02 * (holdY - 3)) : 0;
+const ltdGen = holdY => { const G = RU.일반장특; return holdY >= G.시작년 ? Math.min(G.한도, G.시작율 + G.연율 * (holdY - G.시작년)) : 0; };
 
 function cgt(h, held, saleDate, salePrice) {
   const R = { h, saleDate, sale: salePrice, notes: [], warn: [] };
@@ -213,21 +211,22 @@ function cgt(h, held, saleDate, salePrice) {
       if (temp && temp.late) { R.warn.push(`일시적 2주택 처분기한(${dot(temp.dead)}, ${temp.win}년) 지남 → 2주택 과세`); temp = null; }
     }
     const oneCand = n === 1 || !!temp;
-    const needRes = adjAcq(h) && (h.acqDate || '') >= '2017-08-03';
+    const needRes = adjAcq(h) && (h.acqDate || '') >= RU.거주요건시작;
+    const HI = at(RU.고가주택, saleDate).금액;
     const meets = holdY >= 2 && (!needRes || resY >= 2);
     if (oneCand && meets) {
       R.exempt = true;
       R.notes.push(n === 1 ? '1세대1주택 비과세 요건 충족 (보유 2년' + (needRes ? ', 거주 2년' : '') + ')' : `일시적 2주택 비과세 (신규 취득 후 ${temp.win}년 내 매도, 기한 ${dot(temp.dead)})`);
-      if (salePrice <= 12e8) { R.ratio = 0; R.notes.push('양도가 12억 이하 → 전액 비과세'); }
+      if (salePrice <= HI) { R.ratio = 0; R.notes.push(`양도가 ${eok(HI)} 이하 → 전액 비과세`); }
       else {
-        R.ratio = (salePrice - 12e8) / salePrice;
-        R.notes.push(`고가주택: 12억 초과분만 과세 (과세비율 ${P(R.ratio)})`);
+        R.ratio = (salePrice - HI) / salePrice;
+        R.notes.push(`고가주택: ${eok(HI)} 초과분만 과세 (과세비율 ${P(R.ratio)})`);
         if (resY >= 2) { const l = ltdOne(holdY, resY, saleDate); R.ltdRate = l.rate; R.ltdCap = l.cap; R.notes.push('장기보유특별공제(1주택 표2) ' + l.txt); }
         else { R.ltdRate = ltdGen(holdY); R.notes.push(`거주 2년 미만 → 장기보유특별공제 표1 ${P(R.ltdRate)}`); }
       }
     } else {
       if (oneCand && !meets) R.warn.push(`${h.name || '주택'}: 비과세 요건 미충족 (보유 ${holdY}년${needRes ? `, 거주 ${resY}년 / 취득 당시 조정지역이라 거주 2년 필요` : ''})`);
-      const heavy = !oneCand && n >= 2 && adjNow(h, saleDate) && saleDate >= '2026-05-10';
+      const heavy = !oneCand && n >= 2 && adjNow(h, saleDate) && surcharge(n, saleDate) > 0;
       if (heavy) {
         R.sur = surcharge(n, saleDate);
         R.notes.push(`조정지역 ${n >= 3 ? '3주택 이상' : '2주택'} 중과: 기본세율 + ${Math.round(R.sur * 100)}%p (${yearOf(saleDate)}년 양도분), 장기보유특별공제 배제`);
@@ -246,7 +245,7 @@ function cgt(h, held, saleDate, salePrice) {
   return R;
 }
 function itemTax(base, R) {
-  const basic = prog(base, PIT) + base * R.sur;
+  const basic = prog(base, PIT(R.saleDate)) + base * R.sur;
   switch (R.kind) {
     case 'r70': return base * .7;
     case 'r60': return base * .6;
@@ -260,14 +259,14 @@ function itemTax(base, R) {
 const kindTxt = R => ({ r70: '70%', r60: '60%', s70: '70% (1년 미만)', s60: '60% (2년 미만)', s50: '50%', s40: '40%' }[R.kind] || `기본세율 6~45%${R.sur ? ` + ${Math.round(R.sur * 100)}%p` : ''}`);
 // 같은 해 양도분 합산 (기본공제 250만 1회, 비교과세)
 function settleYear(items) {
-  let ded = 250e4;
+  let ded = RU.양도기본공제;
   items.forEach(R => { const d = Math.min(ded, R.income); R.ded = d; ded -= d; R.base = R.income - d; R.tax0 = itemTax(R.base, R); });
   const A = items.reduce((s, R) => s + R.tax0, 0);
   const totBase = items.reduce((s, R) => s + R.base, 0);
-  const B = prog(totBase, PIT);
+  const B = prog(totBase, PIT(items[0] && items[0].saleDate));
   const allBasic = items.every(R => R.kind === 'basic' && !R.sur);
   const tax = allBasic ? B : Math.max(A, B);
-  items.forEach(R => { R.tax = A > 0 ? tax * (R.tax0 / A) : (items.length ? tax / items.length : 0); R.local = R.tax * .1; R.total = R.tax + R.local; });
+  items.forEach(R => { R.tax = A > 0 ? tax * (R.tax0 / A) : (items.length ? tax / items.length : 0); R.local = R.tax * RU.지방소득세율; R.total = R.tax + R.local; });
   return { tax, merged: items.length > 1 && tax > A + 1 };
 }
 function runSales(houses, plan) { // plan: [{h, date, price}]
@@ -286,19 +285,20 @@ function runSales(houses, plan) { // plan: [{h, date, price}]
 }
 
 // ================= 증여세 =================
-function giftTax({ value, debt = 0, rel, marriage, prior = 0 }) {
-  let ded = { adult: 5e7, minor: 2e7, spouse: 6e8, gAdult: 5e7, gMinor: 2e7, other: 1e7 }[rel] || 5e7;
-  if (marriage && ['adult', 'gAdult'].includes(rel)) ded += 1e8;
+function giftTax({ value, debt = 0, rel, marriage, prior = 0, date }) {
+  const GD = at(RU.증여공제, date), GT = GIFT(date);
+  let ded = GD[rel] || GD.adult;
+  if (marriage && ['adult', 'gAdult'].includes(rel)) ded += GD.혼인출산;
   const gv = Math.max(0, value - debt);
   const base = Math.max(0, gv + prior - ded);
-  let tax = prog(base, GIFT);
+  let tax = prog(base, GT);
   let skip = 0;
   if (rel === 'gAdult' || rel === 'gMinor') skip = (rel === 'gMinor' && gv > 20e8) ? .4 : .3;
   tax *= 1 + skip;
-  const priorTax = prior > 0 ? prog(Math.max(0, prior - ded), GIFT) * (1 + skip) : 0;
+  const priorTax = prior > 0 ? prog(Math.max(0, prior - ded), GT) * (1 + skip) : 0;
   const net = Math.max(0, tax - priorTax);
   const credit = net * .03;
-  return { gv, ded, base, tax, priorTax, skip, credit, pay: net - credit, top: topRate(base, GIFT) };
+  return { gv, ded, base, tax, priorTax, skip, credit, pay: net - credit, top: topRate(base, GT) };
 }
 
 // ================= 대출 =================
@@ -310,12 +310,14 @@ function loanCalc({ price, homesBefore, firstTime, regulated, offi, income, othe
   else if (homesBefore === 0) { ltv = firstTime ? .7 : .4; notes.push(firstTime ? '규제지역 생애최초 LTV 70%' : '규제지역 무주택 LTV 40%'); }
   else if (homesBefore === 1) { ltv = .4; notes.push('1주택자: 기존 주택 처분 조건부 LTV 40% (처분 약정 필요)'); }
   else { ltv = 0; notes.push('규제지역 2주택 이상 추가 구입 주담대 불가 (LTV 0%)'); }
-  const cap = offi ? Infinity : (!regulated ? Infinity : price <= 15e8 ? 6e8 : price <= 25e8 ? 4e8 : 2e8);
-  if (cap < Infinity) notes.push(`주택가격 구간 한도 ${W(cap)} (15억 이하 6억 / 25억 이하 4억 / 초과 2억)`);
-  const sr = (rate + (regulated ? 3.0 : 1.5)) / 100 / 12, nM = years * 12;
-  const room = Math.max(0, income * .4 - otherAnnual);
+  const LR = at(RU.대출);
+  const cap = offi ? Infinity : (!regulated ? Infinity : LR.구간한도.find(([p]) => price <= p)[1]);
+  if (cap < Infinity) notes.push(`주택가격 구간 한도 ${W(cap)} (${LR.구간한도.map(([p, c], i) => p === Infinity ? `초과 ${eok(c)}` : `${eok(p)} 이하 ${eok(c)}`).join(' / ')})`);
+  const stress = regulated ? LR.스트레스_규제 : LR.스트레스_기타;
+  const sr = (rate + stress) / 100 / 12, nM = years * 12;
+  const room = Math.max(0, income * LR.DSR - otherAnnual);
   const dsrMax = income > 0 ? (room / 12) * (1 - Math.pow(1 + sr, -nM)) / sr : Infinity;
-  if (income > 0) notes.push(`DSR 40% (스트레스 금리 +${regulated ? 3.0 : 1.5}%p, ${years}년 원리금균등 가정)`);
+  if (income > 0) notes.push(`DSR ${Math.round(LR.DSR * 100)}% (스트레스 금리 +${stress.toFixed(1)}%p, ${years}년 원리금균등 가정)`);
   const byLtv = price * ltv;
   const limit = Math.max(0, Math.min(byLtv, cap, dsrMax));
   const why = limit === byLtv ? 'LTV' : limit === cap ? '구간 한도' : 'DSR';
@@ -742,7 +744,7 @@ function resGift() {
   if (g.target === 'cash') {
     const v = M(g.cash);
     if (!v) return '<p class="note">현금 증여액을 넣으세요.</p>';
-    const G = giftTax({ value: v, rel, marriage: g.marriage, prior });
+    const G = giftTax({ value: v, rel, marriage: g.marriage, prior, date: g.date });
     SIDE.basis.push('차용으로 대신할 경우: 적정이자 4.6%, 이자 차이 연 1천만 이하는 증여 아님 (무이자 약 2.17억까지)');
     return `<div class="big"><div class="l">현금 ${W(v)} 증여 시 증여세</div><div class="n">${W(G.pay)}</div><div class="s">공제 ${W(G.ded)} · 과세표준 ${W(G.base)} · 최고세율 ${P(G.top)}</div></div>
       <div class="tx-res">${giftRows(G)}<h4>대안: 차용</h4><p style="font-size:13px">같은 돈을 빌려주는 형식이면 증여세 없이 가능 (차용증 + 실제 이자·원금 상환 기록). 무이자는 약 ${W(1e7 / .046)}까지, 그 이상은 4.6%와의 이자 차이만큼 이자를 받아야 합니다.</p></div>`;
@@ -760,18 +762,18 @@ function resGift() {
   const cols = [];
 
   // 1. 일반 증여
-  const G1 = giftTax({ value: V, rel, marriage: g.marriage, prior });
-  const A1 = acqTax({ price: V, area, offi, gift: true, adj, pub: pub || V * .7, giftHeavyOk: g.giverOne && rel !== 'other' });
+  const G1 = giftTax({ value: V, rel, marriage: g.marriage, prior, date: g.date });
+  const A1 = acqTax({ price: V, area, offi, gift: true, adj, pub: pub || V * .7, giftHeavyOk: g.giverOne && rel !== 'other', acqDate: g.date });
   cols.push({ t: '일반 증여', items: [['증여세', G1.pay], ['취득세(수증자)', A1.total]], G: G1, A: A1 });
 
   // 2. 부담부증여
   if (debt > 0) {
-    const G2 = giftTax({ value: V, debt, rel, marriage: g.marriage, prior });
+    const G2 = giftTax({ value: V, debt, rel, marriage: g.marriage, prior, date: g.date });
     const part = { ...h, acqPrice: String(M(h.acqPrice) * debt / V / 1e4), cost: String(M(h.cost) * debt / V / 1e4) };
     const run = runSales([part, ...others], [{ h: part, date, price: debt }]);
     const Rp = run.items[0];
-    const Ab = acqTax({ price: debt, area, offi, houses: recv, adj });
-    const Ag = acqTax({ price: V - debt, area, offi, gift: true, adj, pub: pub || V * .7, giftHeavyOk: g.giverOne && rel !== 'other' });
+    const Ab = acqTax({ price: debt, area, offi, houses: recv, adj, acqDate: g.date });
+    const Ag = acqTax({ price: V - debt, area, offi, gift: true, adj, pub: pub || V * .7, giftHeavyOk: g.giverOne && rel !== 'other', acqDate: g.date });
     cols.push({ t: '부담부증여', items: [['증여세', G2.pay], ['양도세(증여자, 채무분)', Rp.total], ['취득세(수증자)', Ab.total + Ag.total]], G: G2, R: Rp });
     SIDE.warn.push('부담부증여: 넘긴 채무는 자녀가 실제로 갚아야 하며 국세청이 사후관리합니다. 전세보증금은 반환 시점까지 자녀 부담');
   }
@@ -779,11 +781,11 @@ function resGift() {
   if (low > 0) {
     const diff = V - low;
     const giftPart = Math.max(0, diff - Math.min(V * .3, 3e8));
-    const G3 = giftPart ? giftTax({ value: giftPart, rel, marriage: g.marriage, prior }) : null;
+    const G3 = giftPart ? giftTax({ value: giftPart, rel, marriage: g.marriage, prior, date: g.date }) : null;
     const deny = diff >= Math.min(V * .05, 3e8);
     const run = runSales(S.houses, [{ h, date, price: deny ? V : low }]);
     const R3 = run.items[0];
-    const A3 = acqTax({ price: deny ? V : low, area, offi, houses: recv, adj });
+    const A3 = acqTax({ price: deny ? V : low, area, offi, houses: recv, adj, acqDate: g.date });
     cols.push({ t: `저가양도 (${W(low)})`, items: [['증여세(차액)', G3 ? G3.pay : 0], ['양도세(부모)', R3.total], ['취득세(자녀)', A3.total]], R: R3, low: true });
     SIDE.basis.push(`저가양도: 시가와 차이가 min(시가 30%, 3억) 이하면 증여세 없음 / 차이가 min(시가 5%, 3억) 이상이면 부모 양도세는 시가로 계산 (부당행위계산부인)${deny ? ' — 이번 가격은 시가로 재계산됨' : ''}`);
     SIDE.warn.push('저가양도 대금은 자녀 자금으로 실제 지급해야 합니다 (자금출처 확인)');
@@ -806,13 +808,24 @@ function giftRows(G) {
   return `<table>${tr('증여재산가액', WON(G.gv), '')}${tr('증여공제', WON(G.ded), '10년 합산')}${tr('과세표준', WON(G.base), `최고세율 ${P(G.top)}`)}${G.skip ? tr('세대생략 할증', '+' + P(G.skip), '') : ''}${G.priorTax ? tr('기납부세액 공제', '-' + WON(G.priorTax), '') : ''}${tr('신고세액공제 3%', '-' + WON(G.credit), '')}${tr('<b>납부할 증여세</b>', `<b>${WON(G.pay)}</b>`, '')}</table>`;
 }
 
+// 세율표 상태: 확인한 지 오래됐으면 경고 + 앞으로 시행일이 오는 개정 목록
+function ruleStatus() {
+  const days = Math.floor((new Date(today()) - new Date(RU.확인일)) / 864e5);
+  const up = [];
+  const add = (list, what) => list.forEach(x => { if (x.시행 > today() && x.메모) up.push([x.시행, `${what}: ${x.메모}`]); });
+  add(RU.중과가산, '양도세 중과'); add(RU.일주택장특, '장기보유특별공제'); add(RU.소득세율, '소득세율'); add(RU.증여세율, '증여세율'); add(RU.증여공제, '증여공제'); add(RU.고가주택, '고가주택 기준'); add(RU.대출, '대출');
+  up.sort((a, b) => a[0] < b[0] ? -1 : 1);
+  const stale = days > 90 ? `<p class="note" style="color:#b42318;font-weight:600">세율표를 확인한 지 ${days}일 지났습니다 — 최신 개정 확인 필요</p>` : '';
+  const soon = up.length ? `<ul class="side">${up.map(([d, t]) => `<li><b>${dot(d)}부터</b> ${esc(t)} <span style="color:#667">(날짜가 되면 자동 적용)</span></li>`).join('')}</ul>` : '';
+  return stale + soon;
+}
 function sideHTML() {
   const risky = CHECKS.filter(c => c[2] && S.check[c[0]]).map(c => c[1]);
   const w = [...new Set([...risky.map(r => `세무사 확인 필요: ${r}`), ...SIDE.warn])];
   const b = [...new Set(SIDE.basis)];
   return `<h3>주의</h3><ul class="side">${w.map(x => `<li class="w">${x}</li>`).join('') || '<li>없음</li>'}</ul>
     <h3>근거</h3><ul class="side">${b.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-    <h3>적용 규정 (${RULE_DATE} 기준)</h3><ul class="side">${RULE_NOTES.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <h3>적용 규정 (세법 ${RULE_DATE} 확인)</h3>${ruleStatus()}<ul class="side">${RULE_NOTES.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
     <p class="note">상담용 근사치입니다. 실제 신고 전 세무사 검토가 필요합니다.</p>`;
 }
 
