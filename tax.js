@@ -374,6 +374,14 @@ body.taxmode .wrap{max-width:1280px}
 .tx-form .w2{grid-column:span 2}.tx-form .w4{grid-column:1/-1}
 label.chk{display:flex!important;align-items:center;gap:6px;font-size:13px!important;color:var(--text)!important;margin-top:16px}
 label.chk input{width:auto!important;margin:0}
+.tx-form .lt{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px}
+.tx-form input,.tx-form select{height:34px;box-sizing:border-box}
+.tx-form .mv{display:block;min-height:16px;font-size:11.5px}
+.tx-chks{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 10px;margin-top:2px;background:#f7f8fa;border-radius:8px}
+.tx-chks label.chk{margin:0!important}
+.tx-sec{font-size:12px;font-weight:700;color:var(--text);padding-top:6px;border-top:1px solid var(--line);margin-top:4px}
+.tx-sec:first-child{border-top:0;padding-top:0;margin-top:0}
+.tx-form .tx-empty{height:34px;margin-top:2px;display:flex;align-items:center;padding:0 8px;border:1px dashed var(--line);border-radius:6px;font-size:12px;color:var(--muted)}
 .big{background:var(--accent-bg);border-radius:10px;padding:12px 14px;margin:6px 0 12px}
 .big .l{font-size:13px;color:var(--muted)}.big .n{font-size:22px;font-weight:700}.big .s{font-size:13px;margin-top:2px}
 .tx-res table th{width:200px}
@@ -406,8 +414,10 @@ function fld(label, key, o = {}) {
   if (o.t === 'sel') inp = `<select data-k="${key}">${o.opts.map(([a, b]) => `<option value="${a}" ${String(v) === String(a) ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
   else inp = `<input data-k="${key}" type="${o.t === 'date' ? 'date' : 'text'}" value="${esc(v ?? '')}" placeholder="${esc(o.ph || '')}" ${o.t === 'money' ? 'inputmode="text"' : ''}>`;
   const mv = o.t === 'money' ? `<span class="mv" data-mv="${key}">${v ? W(M(v)) : ''}</span>` : (o.hint ? `<span class="mv">${o.hint}</span>` : '');
-  return `<div${cls}><label>${label}${inp}</label>${mv}</div>`;
+  return `<div${cls}><label><span class="lt" title="${esc(label)}">${label}</span>${inp}</label>${mv}</div>`;
 }
+// 체크박스는 입력칸 줄과 섞지 않고 폼 맨 아래 한 줄에 모음
+const chks = (...items) => `<div class="w4 tx-chks">${items.join('')}</div>`;
 const typeOpts = [['apt', '아파트·주택'], ['offiRes', '주거용 오피스텔'], ['offiBiz', '업무용 오피스텔'], ['right', '분양권·입주권']];
 const ynOpts = [['auto', '자동'], ['y', '예'], ['n', '아니오']];
 
@@ -469,54 +479,65 @@ const MENUS = [['buy', '매수 총비용'], ['sell', '매도 실수령'], ['orde
 function formHTML() {
   const m = S.menu;
   const hsel = S.houses.map((h, i) => [i, h.name || `주택 ${i + 1}`]);
+  const sec = t => `<div class="w4 tx-sec">${t}</div>`;
   if (m === 'buy') return `<div class="tx-form">
+    ${sec('매물')}
     ${fld('매수 주소 (선택)', 'buy.addr', { w: 'w2', ph: '자동으로 조정지역 판단' })}
     ${fld('매매가', 'buy.price', { t: 'money', ph: '20억' })}
     ${fld('전용면적(㎡)', 'buy.area', { ph: '84.9' })}
-    ${fld('공시가격 (채권 계산용)', 'buy.pub', { t: 'money', ph: '비우면 매매가×70%' })}
-    ${fld('매수 전 보유 주택 수', 'buy.homesBefore', { ph: `비우면 세대 목록 ${countHomes()}채` })}
+    ${fld('공시가격', 'buy.pub', { t: 'money', ph: '비우면 매매가×70%' })}
+    ${fld('매수 전 보유 주택 수', 'buy.homesBefore', { ph: `비우면 ${countHomes()}채` })}
     ${fld('조정지역', 'buy.adj', { t: 'sel', opts: ynOpts })}
-    ${fld('오피스텔 매수', 'buy.offi', { t: 'chk' })}
-    ${fld('일시적 2주택 (종전 주택 처분 예정)', 'buy.tempTwo', { t: 'chk', w: 'w2' })}
-    ${fld('생애최초', 'buy.firstHome', { t: 'chk' })}
-    ${fld('중개보수 부가세 10%', 'buy.vat', { t: 'chk' })}
-    ${fld('연소득 (부부합산 아님, 차주)', 'buy.income', { t: 'money', ph: '1억' })}
+    ${fld('기타 비용', 'buy.extra', { t: 'money', ph: '이사·인테리어' })}
+    ${chks(fld('오피스텔 매수', 'buy.offi', { t: 'chk' }), fld('일시적 2주택 (종전 주택 처분 예정)', 'buy.tempTwo', { t: 'chk' }), fld('생애최초', 'buy.firstHome', { t: 'chk' }), fld('중개보수 부가세 10%', 'buy.vat', { t: 'chk' }))}
+    ${sec('대출')}
+    ${fld('차주 연소득', 'buy.income', { t: 'money', ph: '1억 (부부합산 아님)' })}
     ${fld('기존 대출 연간 원리금', 'buy.otherAnnual', { t: 'money' })}
-    ${fld('대출 금리(%)', 'buy.rate')}
-    ${fld('만기(년)', 'buy.years')}
-    ${fld('대출 희망액 (비우면 최대)', 'buy.loanWant', { t: 'money' })}
+    ${fld('대출 금리(%)', 'buy.rate', { ph: '4' })}
+    ${fld('만기(년)', 'buy.years', { ph: '30' })}
+    ${fld('대출 희망액', 'buy.loanWant', { t: 'money', ph: '비우면 최대' })}
+    ${sec('자금')}
     ${fld('보유 현금(본인)', 'buy.cash', { t: 'money', ph: '12억' })}
     ${fld('부모 증여 지원', 'buy.gift', { t: 'money' })}
     ${fld('수증자', 'buy.giftRel', { t: 'sel', opts: [['adult', '성년 자녀'], ['minor', '미성년 자녀'], ['gAdult', '손주(성년)'], ['spouse', '배우자']] })}
-    ${fld('혼인·출산 공제 1억', 'buy.giftMarriage', { t: 'chk' })}
-    ${fld('10년 내 같은 증여자 기증여', 'buy.giftPrior', { t: 'money' })}
-    ${fld('부모 차용금 (차용증)', 'buy.borrow', { t: 'money' })}
-    ${fld('기타 비용 (이사·인테리어)', 'buy.extra', { t: 'money' })}
-    ${fld('채권 할인율(%)', 'buy.bondDisc')}
+    ${fld('10년 내 기증여액', 'buy.giftPrior', { t: 'money', ph: '같은 증여자' })}
+    ${fld('부모 차용금', 'buy.borrow', { t: 'money', ph: '차용증' })}
+    ${fld('채권 할인율(%)', 'buy.bondDisc', { ph: '8' })}
     ${fld('법무사 보수', 'buy.legal', { t: 'money' })}
+    ${chks(fld('혼인·출산 공제 1억', 'buy.giftMarriage', { t: 'chk' }))}
   </div>`;
   if (m === 'sell') return S.houses.length ? `<div class="tx-form">
     ${fld('매도 주택', 'sell.idx', { t: 'sel', opts: hsel, w: 'w2' })}
     ${fld('양도(잔금)일', 'sell.date', { t: 'date' })}
-    ${fld('양도가 (비우면 시세)', 'sell.price', { t: 'money' })}
+    ${fld('양도가', 'sell.price', { t: 'money', ph: '비우면 시세' })}
     ${fld('대출 상환액', 'sell.loan', { t: 'money' })}
     ${fld('임차보증금 반환', 'sell.deposit', { t: 'money' })}
-    ${fld('중개보수 부가세 10%', 'sell.vat', { t: 'chk' })}
+    ${chks(fld('중개보수 부가세 10%', 'sell.vat', { t: 'chk' }))}
   </div>` : '<p class="note">왼쪽에 고객 세대 주택을 먼저 추가하세요.</p>';
   if (m === 'order') return S.houses.length ? `<div class="tx-form">
-    <div class="w4"><label>매도할 주택 선택 (선택한 주택들의 모든 매도 순서를 비교)</label>${S.houses.map((h, i) => `<label class="chk" style="display:inline-flex!important;margin:4px 14px 0 0"><input type="checkbox" data-k="order.sel.${i}" ${S.order.sel[i] ? 'checked' : ''}> ${esc(h.name || `주택 ${i + 1}`)}</label>`).join('')}</div>
+    ${sec('매도할 주택 선택 — 선택한 주택들의 모든 매도 순서를 비교')}
+    ${chks(...S.houses.map((h, i) => `<label class="chk"><input type="checkbox" data-k="order.sel.${i}" ${S.order.sel[i] ? 'checked' : ''}> ${esc(h.name || `주택 ${i + 1}`)}</label>`))}
     ${fld('첫 매도(잔금)일', 'order.date', { t: 'date' })}
-    ${fld('다음 매도까지 간격(개월)', 'order.gap', { hint: '0이면 같은 날' })}
+    ${fld('매도 간격(개월)', 'order.gap', { ph: '0 = 같은 날' })}
   </div>` : '<p class="note">왼쪽에 고객 세대 주택을 먼저 추가하세요.</p>';
-  if (m === 'gift') return `<div class="tx-form">
+  if (m === 'gift') {
+    const house = S.gift.target === 'house';
+    const pick = !house ? fld('현금 증여액', 'gift.cash', { t: 'money' })
+      : S.houses.length ? fld('주택', 'gift.idx', { t: 'sel', opts: hsel })
+      : `<div><label><span class="lt">주택</span></label><div class="tx-empty">왼쪽에 주택 먼저 추가</div><span class="mv"></span></div>`;
+    return `<div class="tx-form">
     ${fld('증여 대상', 'gift.target', { t: 'sel', opts: [['house', '세대 보유 주택'], ['cash', '현금']] })}
-    ${S.gift.target === 'cash' ? fld('현금 증여액', 'gift.cash', { t: 'money' }) : (S.houses.length ? fld('주택', 'gift.idx', { t: 'sel', opts: hsel }) : '<div class="note">세대 주택을 먼저 추가</div>')}
-    ${S.gift.target === 'house' ? fld('증여 시가 (비우면 시세)', 'gift.value', { t: 'money' }) + fld('넘길 채무 (전세금·대출)', 'gift.debt', { t: 'money', hint: '부담부증여 비교용' }) + fld('저가양도 가격', 'gift.low', { t: 'money', hint: '자녀에게 파는 가격' }) + fld('증여(양도)일', 'gift.date', { t: 'date' }) : ''}
+    ${pick}
     ${fld('받는 사람', 'gift.rel', { t: 'sel', opts: [['adult', '성년 자녀'], ['minor', '미성년 자녀'], ['gAdult', '손주(성년)'], ['gMinor', '손주(미성년)'], ['spouse', '배우자'], ['other', '기타 친족']] })}
-    ${fld('혼인·출산 공제 1억', 'gift.marriage', { t: 'chk' })}
     ${fld('10년 내 기증여액', 'gift.prior', { t: 'money' })}
-    ${S.gift.target === 'house' ? fld('받는 사람 주택 수 (받은 후)', 'gift.recvHomes') + fld('주는 사람이 1세대1주택', 'gift.giverOne', { t: 'chk', w: 'w2' }) : ''}
+    ${house ? fld('증여 시가', 'gift.value', { t: 'money', ph: '비우면 시세' })
+      + fld('넘길 채무', 'gift.debt', { t: 'money', ph: '전세금·대출 (부담부)' })
+      + fld('저가양도 가격', 'gift.low', { t: 'money', ph: '자녀에게 파는 가격' })
+      + fld('증여(양도)일', 'gift.date', { t: 'date' })
+      + fld('받은 후 주택 수', 'gift.recvHomes', { ph: '1' }) : ''}
+    ${chks(fld('혼인·출산 공제 1억', 'gift.marriage', { t: 'chk' }), house ? fld('주는 사람이 1세대1주택', 'gift.giverOne', { t: 'chk' }) : '')}
   </div>`;
+  }
   return '';
 }
 function countHomes() { return S.houses.filter(h => h.type !== 'offiBiz' && (!h.acqDate || h.acqDate <= today())).length; }
