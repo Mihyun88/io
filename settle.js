@@ -255,6 +255,7 @@ function formHTML() {
       <li><b>왼쪽 표</b>(보증금 정산): 받을 돈은 그냥 숫자, 공제할 돈은 <b>−</b>를 붙여서 (예: -150000)</li>
       <li><b>오른쪽 표</b>(관리비): 임차인이 낼 돈은 그냥 숫자, 돌려받을 돈은 <b>−</b></li>
       <li>각 줄 오른쪽의 <b>보증금/별도/인계</b>로 그 항목을 어디서 정산할지 바꿉니다. <b>삭제</b>도 여기서.</li>
+      <li><b>인계</b>를 고르면 정산서 맨 아래에 <b>다음 세입자 인계 확인</b>(성명·계좌·서명란)이 생깁니다.</li>
       <li>빈 줄 <b>+ 항목 추가</b>에 쓰면 줄이 늘어납니다. '1천만', '15만'처럼 써도 됩니다.</li>
     </ul>
   </div>
@@ -407,9 +408,11 @@ function sheetHTML(edit) {
     ${card(FL.l, FL.L, FL.lNet, FL.L.get.length ? '실제로 보낼 돈' : '보낼 돈 합계')}
     </div></div>` : '';
   const hn = Math.abs(C.handNet);
-  const handBox = C.handItems.length ? `<div class="hand"><div class="st">다음 세입자 인계 확인</div><table>
+  // 입력 화면에서는 '인계'를 고르기만 해도 칸이 나타남 (인쇄는 금액이 있을 때만)
+  const handList = edit ? S.items.filter(it => it.how === 'hand') : C.handItems;
+  const handBox = handList.length ? `<div class="hand"><div class="st">다음 세입자 인계 확인</div><table>
     <colgroup><col style="width:14%"><col style="width:36%"><col style="width:14%"><col></colgroup>
-    <tr><th>인계 항목</th><td>${C.handItems.map(it => `${esc(it.name)} ${F(it.v)}원`).join(' · ')}</td><th>인계 금액</th><td><b>${F(hn)}원</b> <span class="muted">${C.handNet < 0 ? '(퇴실 임차인 → 다음 세입자)' : C.handNet > 0 ? '(다음 세입자 → 퇴실 임차인)' : ''}</span></td></tr>
+    <tr><th>인계 항목</th><td>${handList.map(it => `${esc(it.name)} ${N(it.amt) ? F(N(it.amt)) + '원' : '<span class="muted warn">금액 입력</span>'}`).join(' · ')}</td><th>인계 금액</th><td><b>${F(hn)}원</b> <span class="muted">${C.handNet < 0 ? '(퇴실 임차인 → 다음 세입자)' : C.handNet > 0 ? '(다음 세입자 → 퇴실 임차인)' : ''}</span></td></tr>
     <tr><th>성명</th><td>${edit ? ed('next.name', { ph: '다음 세입자 이름' }) : esc(S.next.name)}</td><th>은행·계좌</th><td>${edit ? `<div class="nc">${ed('next.bank', { ph: '은행', style: 'width:22mm;flex:0 0 auto' })}${ed('next.no', { ph: '계좌번호' })}</div>` : esc([S.next.bank, S.next.no].filter(Boolean).join(' '))}</td></tr>
     </table><div class="hs"><span>위 금액을 인수하였음을 확인합니다.</span><span class="sl">인수자 : ${esc(S.next.name)}<span style="float:right">(서명)</span></span></div></div>` : '';
   const E = (k, txt, o) => edit ? ed(k, o) : esc(txt);
