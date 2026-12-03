@@ -1019,28 +1019,33 @@ function mount() {
   const docBox = document.createElement('div'); docBox.id = 'tabDoc';
   while (header.nextSibling) docBox.appendChild(header.nextSibling);
   const tabs = document.createElement('nav'); tabs.className = 'tabs';
-  tabs.innerHTML = '<button type="button" data-tab="doc">확인설명서</button><button type="button" data-tab="tax">세금상담</button>';
+  tabs.innerHTML = '<button type="button" data-tab="doc">확인설명서</button><button type="button" data-tab="tax">세금상담</button><button type="button" data-tab="move">이사정산</button>';
+  const moveBox = document.createElement('div'); moveBox.id = 'tabMove'; moveBox.hidden = true; // settle.js 가 채움
   const taxBox = document.createElement('div'); taxBox.id = 'tabTax'; taxBox.hidden = true;
   taxBox.innerHTML = `<div class="tx-grid"><div class="tx-col left" id="txLeft"></div>
     <div class="tx-col"><div class="tx-menu" id="txMenu"></div><div id="txForm"></div><div id="txRes"></div></div>
     <div class="tx-col side" id="txSide"></div></div>`;
   header.after(tabs);
-  tabs.after(docBox, taxBox);
+  tabs.after(docBox, taxBox, moveBox);
   bind(taxBox);
   let rendered = false;
+  const TITLES = { doc: '확인설명서 조회', tax: '세금상담', move: '이사정산' };
   const show = t => {
-    const tax = t === 'tax';
-    docBox.hidden = tax; taxBox.hidden = !tax;
+    if (!TITLES[t]) t = 'doc';
+    const tax = t === 'tax', move = t === 'move';
+    docBox.hidden = t !== 'doc'; taxBox.hidden = !tax; moveBox.hidden = !move;
     document.body.classList.toggle('taxmode', tax);
-    header.querySelector('h1').textContent = tax ? '세금상담' : '확인설명서 조회';
-    $('btnKeys').hidden = tax;
+    document.body.classList.toggle('movemode', move);
+    header.querySelector('h1').textContent = TITLES[t];
+    $('btnKeys').hidden = t !== 'doc';
     tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     if (tax && !rendered) { rendered = true; renderAll(); fbInit().catch(() => {}); }
+    if (move && window.GS_MOVE) window.GS_MOVE.show();
     try { localStorage.setItem('gs_tab', t); } catch (e) {}
     if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
   };
   tabs.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
-  show(location.hash === '#tax' ? 'tax' : location.hash === '#doc' ? 'doc' : (localStorage.getItem('gs_tab') || 'doc'));
+  show((location.hash || '').slice(1) || localStorage.getItem('gs_tab') || 'doc');
 }
 
 // 테스트용으로 계산 함수 노출

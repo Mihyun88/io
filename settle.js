@@ -1,0 +1,437 @@
+// 이사정산 탭 — 퇴실 정산서 (보증금·월세 일할·공과금) → A4 인쇄 / PDF / 엑셀
+// 개인정보(이름·계좌)는 이 PC 브라우저에만 저장 (서버 저장 안 함). 키 없음.
+(function () {
+'use strict';
+const LS = 'gs_move';
+const $m = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 금액: 숫자는 원 단위 그대로. "1억 2천만", "500만" 같은 한글 단위도 허용
+function N(s) {
+  s = String(s ?? '').replace(/[,\s원]/g, '');
+  if (!s) return 0;
+  if (/[억만천]/.test(s)) {
+    let t = 0, m;
+    if ((m = s.match(/([\d.]+)억/))) t += m[1] * 1e8;
+    if ((m = s.match(/([\d.]+)천만/))) t += m[1] * 1e7;
+    else if ((m = s.match(/([\d.]+)만/))) t += m[1] * 1e4;
+    if ((m = s.match(/만([\d.]+)$/))) t += +m[1];
+    return Math.round(t);
+  }
+  return Math.round(+s.replace(/[^\d.-]/g, '') || 0);
+}
+const F = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n)).toLocaleString('ko-KR');
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const D = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+const md = s => { const d = D(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const korDate = s => { if (!s) return ''; const d = D(s); return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`; };
+const daysBetween = (a, b) => Math.round((D(b) - D(a)) / 864e5) + 1; // 양 끝 포함
+const dim = s => { const d = D(s); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); };
+
+const HOW = [['dep', '보증금에서 정산'], ['sep', '별도 입금'], ['hand', '다음 세입자 인계 (합계 제외)']];
+const presetItems = () => [
+  { name: '관리비', amt: '', dir: '-', how: 'sep', note: '' },
+  { name: '장기수선충당금', amt: '', dir: '+', how: 'dep', note: '임대인이 돌려줌' },
+  { name: '전기요금', amt: '', dir: '-', how: 'sep', note: '' },
+  { name: '수도요금', amt: '', dir: '-', how: 'sep', note: '' },
+  { name: '도시가스', amt: '', dir: '-', how: 'sep', note: '' }
+];
+const blank = () => ({
+  title: '', settleDate: today(), moveOut: '', landlord: '', tenant: '',
+  deposit: '',
+  rent: { mode: 'none', amount: '', from: '', to: '', dir: '+', div: '', round: '10', moveIn: '', pay: 'pre' },
+  items: presetItems(),
+  bank: { name: '', no: '', holder: '' },
+  payTo: { who: '부동산', bank: '', no: '', holder: '' },
+  office: '마포그랑자이(착한언니)부동산', agent: '', memo: ''
+});
+let S;
+try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS) || 'null') || {}); } catch (e) { S = blank(); }
+const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
+const getK = k => k.split('.').reduce((o, p) => o?.[p], S);
+const setK = (k, v) => { const ps = k.split('.'); const last = ps.pop(); const o = ps.reduce((o, p) => o[p], S); o[last] = v; };
+
+// ================= 계산 =================
+function rentCalc() {
+  const r = S.rent;
+  if (r.mode === 'none') return null;
+  const amt = N(r.amount);
+  if (!amt || !r.from || !r.to || r.to < r.from) return { err: '월세·기간을 넣으세요' };
+  const days = daysBetween(r.from, r.to);
+  const unit = +r.round || 1;
+  let raw, formula;
+  if (r.mode === 'month') {
+    const div = +r.div || dim(r.from);
+    raw = amt / div * days;
+    formula = `${F(amt)}/${div}일×${days}`;
+  } else {
+    raw = amt * 12 / 365 * days;
+    formula = `${F(amt)}×12/365×${days}`;
+  }
+  const val = Math.floor(raw / unit) * unit;
+  return { days, val, signed: r.dir === '+' ? val : -val, label: `${md(r.from)}~${md(r.to)} (${days}일)`, formula, kind: r.dir === '+' ? '월세 환급' : '월세 공제' };
+}
+// 입주일·퇴실일로 이번 달 월세 기간 자동 채우기
+function fillFromMoveIn() {
+  const r = S.rent;
+  if (!r.moveIn || !S.moveOut) return '입주일과 퇴실일을 먼저 넣으세요';
+  const mi = D(r.moveIn), mo = D(S.moveOut);
+  const day = mi.getDate();
+  const at = (y, m) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+  let start = at(mo.getFullYear(), mo.getMonth());
+  if (start > mo) start = at(mo.getFullYear(), mo.getMonth() - 1);
+  const next = at(start.getFullYear(), start.getMonth() + 1);
+  const end = new Date(next - 864e5);
+  if (r.pay === 'pre') { // 선불: 이미 낸 이번 달 중 안 산 날 돌려줌
+    const from = new Date(+mo + 864e5);
+    if (from > end) return '퇴실일이 월세 기간 마지막 날이라 정산할 날이 없습니다';
+    r.from = ymd(from); r.to = ymd(end); r.dir = '+';
+  } else { // 후불: 이번 달 산 날만큼 공제
+    r.from = ymd(start); r.to = ymd(mo); r.dir = '-';
+  }
+  if (r.mode === 'none') r.mode = 'month';
+  return '';
+}
+function calc() {
+  const dep = N(S.deposit);
+  const R = rentCalc();
+  const items = S.items.filter(it => N(it.amt)).map(it => ({ ...it, v: N(it.amt), s: (it.dir === '+' ? 1 : -1) * N(it.amt) }));
+  const depItems = items.filter(it => it.how === 'dep');
+  const sepItems = items.filter(it => it.how === 'sep');
+  const handItems = items.filter(it => it.how === 'hand');
+  const refund = dep + (R && !R.err ? R.signed : 0) + depItems.reduce((s, it) => s + it.s, 0);
+  const sepNet = sepItems.reduce((s, it) => s + it.s, 0); // 음수 = 임차인이 낼 돈
+  return { dep, R, depItems, sepItems, handItems, refund, sepNet };
+}
+
+// ================= 화면 =================
+const CSS = `
+body.movemode .wrap{max-width:1280px}
+.mv-grid{display:grid;grid-template-columns:minmax(0,1fr) 210mm;gap:16px;align-items:start}
+@media (max-width:1250px){.mv-grid{grid-template-columns:1fr}}
+.mv-form{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}
+.mv-form h3{font-size:13px;margin:12px 0 6px;padding-top:8px;border-top:1px solid var(--line)}
+.mv-form h3:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.mv-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 8px}
+.mv-row .w2{grid-column:span 2}.mv-row .w4{grid-column:1/-1}
+.mv-form label{font-size:12px;color:var(--muted);display:block}
+.mv-form label > span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px}
+.mv-form input,.mv-form select{width:100%;height:32px;box-sizing:border-box;padding:4px 7px;font-size:13px;border:1px solid var(--line);border-radius:6px;font-family:inherit;background:#fff}
+.mv-form input.num{text-align:right}
+.mv-items{width:100%;border-collapse:collapse}
+.mv-items th,.mv-items td{border:0!important;padding:2px 3px!important;font-size:12px!important;font-weight:400;color:var(--muted)}
+.mv-items td input,.mv-items td select{height:30px}
+.mv-btns{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.mv-btns button{font-size:13px;padding:7px 12px}
+.mv-hint{font-size:12px;color:var(--muted);margin-top:4px}
+.mv-x{padding:2px 7px!important;font-size:12px!important}
+/* A4 정산서 */
+.mv-paper{background:#fff;border:1px solid var(--line);box-shadow:0 1px 6px rgba(0,0,0,.06)}
+.mv-sheet{width:210mm;min-height:297mm;box-sizing:border-box;padding:16mm 14mm;color:#111;font-size:12.5px}
+.mv-sheet h1{text-align:center;font-size:22px;margin:0 0 14px;letter-spacing:1px}
+.mv-sheet table{width:100%;border-collapse:collapse;margin:0}
+.mv-sheet th,.mv-sheet td{border:1px solid #444!important;padding:6px 7px!important;font-size:12.5px!important;vertical-align:middle!important}
+.mv-sheet th{background:#f1f3f6;text-align:center!important;font-weight:600}
+.mv-sheet .r{text-align:right!important;white-space:nowrap}
+.mv-sheet .c{text-align:center!important}
+.mv-sheet .meta td{border:0!important;padding:2px 0!important}
+.mv-sheet .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.mv-sheet .cap{font-weight:700;font-size:13px;margin:0 0 4px}
+.mv-sheet .tot td{font-weight:700;background:#fafbfc}
+.mv-sheet .big{margin:12px 0;border:2px solid #111;padding:10px 12px;font-size:15px;display:flex;justify-content:space-between;font-weight:700}
+.mv-sheet .line{margin:6px 0;font-size:13px}
+.mv-sheet .sign{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}
+.mv-sheet .sign div{border-bottom:1px solid #111;padding:16px 0 4px;font-size:13px}
+.mv-sheet .foot{margin-top:26px;text-align:center;font-size:13px}
+.mv-sheet .muted{color:#666;font-size:11.5px}
+@page mvA4{size:A4;margin:0}
+.mv-sheet{page:mvA4}
+@media print{
+  body.movemode{background:#fff!important}
+  body.movemode .wrap{max-width:none;padding:0;margin:0}
+  body.movemode .wrap > *:not(#tabMove),body.movemode .mv-form,body.movemode .mv-btns{display:none!important}
+  body.movemode .mv-grid{display:block}
+  body.movemode .mv-paper{border:0;box-shadow:none}
+  body.movemode .mv-sheet{min-height:0}
+}`;
+
+function fld(label, key, o = {}) {
+  const v = getK(key) ?? '';
+  const cls = o.w ? ` class="${o.w}"` : '';
+  let inp;
+  if (o.opts) inp = `<select data-k="${key}">${o.opts.map(([a, b]) => `<option value="${a}" ${String(v) === String(a) ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
+  else inp = `<input data-k="${key}" type="${o.date ? 'date' : 'text'}" value="${esc(v)}" placeholder="${esc(o.ph || '')}"${o.num ? ' class="num" inputmode="numeric"' : ''}>`;
+  return `<div${cls}><label><span title="${esc(label)}">${label}</span>${inp}</label></div>`;
+}
+
+function formHTML() {
+  const r = S.rent;
+  const items = S.items.map((it, i) => `<tr>
+      <td style="width:26%"><input data-k="items.${i}.name" value="${esc(it.name)}" placeholder="항목"></td>
+      <td style="width:19%"><input data-k="items.${i}.amt" class="num" inputmode="numeric" value="${esc(it.amt)}" placeholder="0"></td>
+      <td style="width:17%"><select data-k="items.${i}.dir"><option value="-" ${it.dir === '-' ? 'selected' : ''}>− 임차인이 냄</option><option value="+" ${it.dir === '+' ? 'selected' : ''}>+ 임차인이 받음</option></select></td>
+      <td style="width:20%"><select data-k="items.${i}.how">${HOW.map(([a, b]) => `<option value="${a}" ${it.how === a ? 'selected' : ''}>${b}</option>`).join('')}</select></td>
+      <td><input data-k="items.${i}.note" value="${esc(it.note)}" placeholder="비고"></td>
+      <td style="width:28px"><button type="button" class="mv-x" data-mv="delItem" data-i="${i}" title="삭제">✕</button></td></tr>`).join('');
+  return `
+  <div class="mv-btns">
+    <button type="button" class="primary" data-mv="print">인쇄</button>
+    <button type="button" data-mv="pdf">PDF 저장</button>
+    <button type="button" data-mv="xlsx">엑셀 저장</button>
+    <button type="button" data-mv="new">새 정산</button>
+  </div>
+  <h3>기본</h3>
+  <div class="mv-row">
+    ${fld('물건 (제목에 들어감)', 'title', { w: 'w2', ph: '예: 행복빌라 302호' })}
+    ${fld('정산일', 'settleDate', { date: 1 })}
+    ${fld('퇴실일', 'moveOut', { date: 1 })}
+    ${fld('임대인', 'landlord', { ph: '성명' })}
+    ${fld('임차인 (퇴실)', 'tenant', { ph: '성명' })}
+    ${fld('보증금', 'deposit', { w: 'w2', num: 1, ph: '10,000,000 또는 1천만' })}
+  </div>
+  <h3>월세 정산</h3>
+  <div class="mv-row">
+    ${fld('정산 방식', 'rent.mode', { w: 'w2', opts: [['none', '없음 (만기 퇴실)'], ['month', '일할 — 해당 월 일수로 나눔'], ['year', '일할 — 연 365일로 나눔']] })}
+    ${fld('월세', 'rent.amount', { num: 1, ph: '579,000' })}
+    ${fld('처리', 'rent.dir', { opts: [['+', '+ 임차인에게 돌려줌'], ['-', '− 보증금에서 공제']] })}
+    ${r.mode === 'none' ? '' : `
+    ${fld('기간 시작', 'rent.from', { date: 1 })}
+    ${fld('기간 끝 (포함)', 'rent.to', { date: 1 })}
+    ${r.mode === 'month' ? fld('나눌 일수', 'rent.div', { num: 1, ph: r.from ? `비우면 ${dim(r.from)}일` : '비우면 시작월 일수' }) : '<div></div>'}
+    ${fld('절사', 'rent.round', { opts: [['1', '1원 단위'], ['10', '10원 미만 절사'], ['100', '100원 미만 절사']] })}
+    <div class="w4 mv-hint">기간 자동 채우기: 입주일과 월세 방식을 고르고 버튼을 누르면 퇴실일 기준으로 이번 달 기간이 채워집니다.</div>
+    ${fld('입주일 (월세 기준일)', 'rent.moveIn', { date: 1 })}
+    ${fld('월세 방식', 'rent.pay', { opts: [['pre', '선불 (안 산 날 환급)'], ['post', '후불 (산 날 공제)']] })}
+    <div class="w2" style="display:flex;align-items:flex-end;gap:6px"><button type="button" data-mv="fillRent" style="height:32px;padding:0 10px;font-size:13px">입주일로 기간 채우기</button><span class="mv-hint" id="mvRentMsg"></span></div>`}
+  </div>
+  <h3>공과금·기타 정산</h3>
+  <table class="mv-items"><tr><th>항목</th><th>금액</th><th>방향</th><th>처리</th><th>비고</th><th></th></tr>${items}</table>
+  <div style="display:flex;gap:6px;margin-top:4px"><button type="button" data-mv="addItem" style="font-size:12px;padding:5px 10px">+ 항목 추가</button><button type="button" data-mv="presetItems" style="font-size:12px;padding:5px 10px">기본 항목으로 되돌리기</button></div>
+  <div class="mv-hint">· 보증금에서 정산: 반환 보증금에 더하거나 뺍니다. · 별도 입금: 임차인이 따로 입금(또는 받음)할 금액으로 모읍니다. · 인계: 정산서에 표시만 하고 합계에서 뺍니다 (예: 수도요금 다음 세입자 인계).</div>
+  <h3>계좌</h3>
+  <div class="mv-row">
+    ${fld('보증금 반환 — 은행', 'bank.name', { ph: '신한' })}
+    ${fld('계좌번호', 'bank.no', { w: 'w2' })}
+    ${fld('예금주', 'bank.holder')}
+    ${fld('별도 입금 받는 곳', 'payTo.who', { opts: [['부동산', '부동산'], ['임대인', '임대인']] })}
+    ${fld('은행', 'payTo.bank')}
+    ${fld('계좌번호', 'payTo.no')}
+    ${fld('예금주', 'payTo.holder')}
+  </div>
+  <h3>하단</h3>
+  <div class="mv-row">
+    ${fld('중개사무소', 'office', { w: 'w2' })}
+    ${fld('담당', 'agent', { ph: '성명' })}
+    <div></div>
+    ${fld('메모 (정산서 하단에 표시)', 'memo', { w: 'w4' })}
+  </div>
+  <div class="mv-hint">이 정산서의 이름·계좌는 이 PC 브라우저에만 저장되고 서버에는 올라가지 않습니다. 다 쓰면 '새 정산'으로 지우세요.</div>`;
+}
+
+const rowsL = C => {
+  const rows = [['보증금', C.dep, '']];
+  if (C.R && !C.R.err) rows.push([`${C.R.kind} ${C.R.label}`, C.R.signed, C.R.formula]);
+  C.depItems.forEach(it => rows.push([it.name, it.s, it.note]));
+  return rows;
+};
+// 오른쪽 표는 '임차인이 낼 돈'을 양수로 (받을 돈은 음수)
+const rowsR = C => [...C.sepItems.map(it => [it.name, -it.s, it.note || '']), ...C.handItems.map(it => [it.name, -it.s, (it.note ? it.note + ' · ' : '') + '인계 (합계 제외)'])];
+function sepLine(C) {
+  const t = esc(S.tenant || '임차인');
+  const acct = [S.payTo.bank, S.payTo.no, S.payTo.holder && `예금주 ${S.payTo.holder}`].filter(Boolean).join(' ');
+  if (C.sepNet < 0) return `${t} 님이 ${esc(S.payTo.who)}에 입금할 금액 <b>${F(-C.sepNet)}원</b>${acct ? ` (${esc(acct)})` : ''}`;
+  if (C.sepNet > 0) return `${t} 님이 ${esc(S.payTo.who)}에서 받을 금액 <b>${F(C.sepNet)}원</b>`;
+  return '';
+}
+
+function sheetHTML() {
+  const C = calc();
+  const L = rowsL(C), R = rowsR(C);
+  const n = Math.max(L.length, R.length, 5);
+  const cell = (row) => row ? `<td>${esc(row[0])}</td><td class="r">${F(row[1])}</td><td class="muted">${esc(row[2])}</td>` : '<td>&nbsp;</td><td></td><td></td>';
+  const tbl = (cap, rows, totLabel, tot) => `<div><div class="cap">${cap}</div><table>
+    <colgroup><col style="width:40%"><col style="width:27%"><col></colgroup>
+    <tr><th>내용</th><th>금액</th><th>비고</th></tr>
+    ${Array.from({ length: n }, (_, i) => `<tr>${cell(rows[i])}</tr>`).join('')}
+    <tr class="tot"><td class="c">${totLabel}</td><td class="r">${F(tot)}</td><td></td></tr></table></div>`;
+  const bankLine = [S.bank.name, S.bank.no, S.bank.holder && `예금주 ${S.bank.holder}`].filter(Boolean).join(' ');
+  const sl = sepLine(C);
+  return `<div class="mv-sheet">
+    <h1>${esc(S.title || '　　　　')} 이사정산</h1>
+    <table class="meta"><tr><td>정산일 : ${korDate(S.settleDate)}</td><td style="text-align:right">퇴실일 : ${korDate(S.moveOut) || '　'}</td></tr>
+    <tr><td>임대인 : ${esc(S.landlord)}</td><td style="text-align:right">임차인 : ${esc(S.tenant)}</td></tr></table>
+    <div class="two">
+      ${tbl('퇴실시 받을 내역 (보증금 정산)', L, '합계금액', C.refund)}
+      ${tbl('퇴실시 지불해야 할 관리비 정산내역', R, '총계', -C.sepNet)}
+    </div>
+    <div class="big"><span>보증금 반환금액 (임대인 → 임차인)</span><span>${F(C.refund)}원</span></div>
+    <div class="line">보증금 반환 계좌 : ${esc(bankLine) || '　'}</div>
+    ${sl ? `<div class="line">${sl}</div>` : ''}
+    ${C.R?.err ? `<div class="line muted">월세 정산: ${C.R.err}</div>` : ''}
+    ${S.memo ? `<div class="line">비고 : ${esc(S.memo)}</div>` : ''}
+    <div class="line muted" style="margin-top:14px">위 금액으로 정산하였음을 확인합니다.</div>
+    <div class="sign">
+      <div>반환받은 사람 (임차인) : ${esc(S.tenant)} <span style="float:right">(서명)</span></div>
+      <div>임대인 : ${esc(S.landlord)} <span style="float:right">(서명)</span></div>
+    </div>
+    <div class="foot">${korDate(S.settleDate)}<br><br><b>${esc(S.office)}</b>${S.agent ? ' ' + esc(S.agent) : ''}</div>
+  </div>`;
+}
+
+let box, mounted = false;
+function renderForm() { $m('mvForm').innerHTML = formHTML(); }
+function renderSheet() { $m('mvPaper').innerHTML = sheetHTML(); }
+function show() {
+  if (!mounted) {
+    mounted = true;
+    const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    box.innerHTML = `<div class="mv-grid"><div class="mv-form" id="mvForm"></div><div class="mv-paper" id="mvPaper"></div></div>`;
+    bind();
+  }
+  renderForm(); renderSheet();
+}
+
+const fname = () => `이사정산_${(S.title || '정산서').replace(/[\\/:*?"<>|\s]+/g, '_')}_${S.settleDate || today()}`;
+function doPrint() {
+  const t = document.title; document.title = fname();
+  window.print();
+  setTimeout(() => { document.title = t; }, 1000);
+}
+
+function bind() {
+  box.addEventListener('input', e => {
+    const k = e.target.getAttribute('data-k'); if (!k) return;
+    setK(k, e.target.value); save();
+    if (k === 'rent.mode' || k === 'rent.from') { renderForm(); }
+    clearTimeout(bind.t); bind.t = setTimeout(renderSheet, 120);
+  });
+  box.addEventListener('change', e => { // 금액 칸은 쉼표로 정리
+    const k = e.target.getAttribute('data-k');
+    if (k && e.target.classList.contains('num') && e.target.value) { const v = N(e.target.value); e.target.value = v ? v.toLocaleString('ko-KR') : ''; setK(k, e.target.value); save(); renderSheet(); }
+  });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-mv]'); if (!b) return;
+    const a = b.dataset.mv;
+    if (a === 'print' || a === 'pdf') {
+      if (a === 'pdf') alert("인쇄 창이 열리면 '대상(프린터)'을 'PDF로 저장'으로 바꾼 뒤 저장을 누르세요.\n파일 이름은 자동으로 채워집니다.");
+      doPrint();
+    } else if (a === 'xlsx') exportXlsx();
+    else if (a === 'new') { if (confirm('입력한 정산 내용을 모두 지울까요?')) { S = blank(); save(); renderForm(); renderSheet(); } }
+    else if (a === 'addItem') { S.items.push({ name: '', amt: '', dir: '-', how: 'dep', note: '' }); save(); renderForm(); }
+    else if (a === 'delItem') { S.items.splice(+b.dataset.i, 1); save(); renderForm(); renderSheet(); }
+    else if (a === 'presetItems') { if (confirm('공과금 항목을 기본 5개로 되돌릴까요? (입력한 항목은 지워집니다)')) { S.items = presetItems(); save(); renderForm(); renderSheet(); } }
+    else if (a === 'fillRent') { const msg = fillFromMoveIn(); save(); renderForm(); renderSheet(); const m = $m('mvRentMsg'); if (m) m.textContent = msg || '채웠습니다'; }
+  });
+}
+
+// ================= 엑셀 (.xlsx 직접 생성) =================
+const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zip(files) { // 무압축 zip
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const [name, text] of files) {
+    const nb = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true);
+    parts.push(new Uint8Array(h.buffer), nb, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+    cen.push(new Uint8Array(c.buffer), nb);
+    off += 30 + nb.length + data.length;
+  }
+  const csize = cen.reduce((s, u) => s + u.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, new Uint8Array(e.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+const xe = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function buildXlsx() {
+  const C = calc();
+  const L = rowsL(C), R = rowsR(C);
+  const n = Math.max(L.length, R.length, 5);
+  // 스타일: 0 기본, 1 테두리, 2 테두리+굵게+회색(머리), 3 제목, 4 테두리 숫자, 5 굵게 숫자 테두리, 6 굵게, 7 테두리 굵게
+  const rows = [], merges = [];
+  const put = (r, c, v, s = 0) => { (rows[r] = rows[r] || [])[c] = { v, s }; };
+  const col = c => 'ABCDEF'[c];
+  let r = 1;
+  put(r, 0, `${S.title || ''} 이사정산`, 3); merges.push(`A${r}:F${r}`); r += 2;
+  put(r, 0, `정산일 : ${korDate(S.settleDate)}`); put(r, 3, `퇴실일 : ${korDate(S.moveOut)}`); r++;
+  put(r, 0, `임대인 : ${S.landlord || ''}`); put(r, 3, `임차인 : ${S.tenant || ''}`); r += 2;
+  put(r, 0, '퇴실시 받을 내역 (보증금 정산)', 6); merges.push(`A${r}:C${r}`);
+  put(r, 3, '퇴실시 지불해야 할 관리비 정산내역', 6); merges.push(`D${r}:F${r}`); r++;
+  ['내용', '금액', '비고', '내용', '금액', '비고'].forEach((t, c) => put(r, c, t, 2)); r++;
+  for (let i = 0; i < n; i++, r++) {
+    const a = L[i], b = R[i];
+    put(r, 0, a ? a[0] : '', 1); put(r, 1, a ? a[1] : '', a ? 4 : 1); put(r, 2, a ? a[2] : '', 1);
+    put(r, 3, b ? b[0] : '', 1); put(r, 4, b ? b[1] : '', b ? 4 : 1); put(r, 5, b ? b[2] : '', 1);
+  }
+  put(r, 0, '합계금액', 7); put(r, 1, C.refund, 5); put(r, 2, '', 1);
+  put(r, 3, '총계', 7); put(r, 4, -C.sepNet, 5); put(r, 5, '', 1); r += 2;
+  put(r, 0, '보증금 반환금액 (임대인 → 임차인)', 7); merges.push(`A${r}:C${r}`); put(r, 1, '', 1); put(r, 2, '', 1);
+  put(r, 3, C.refund, 5); merges.push(`D${r}:F${r}`); put(r, 4, '', 1); put(r, 5, '', 1); r++;
+  put(r, 0, `보증금 반환 계좌 : ${[S.bank.name, S.bank.no, S.bank.holder && '예금주 ' + S.bank.holder].filter(Boolean).join(' ')}`); merges.push(`A${r}:F${r}`); r++;
+  const sl = sepLine(C).replace(/<[^>]+>/g, '');
+  if (sl) { put(r, 0, sl); merges.push(`A${r}:F${r}`); r++; }
+  if (S.memo) { put(r, 0, `비고 : ${S.memo}`); merges.push(`A${r}:F${r}`); r++; }
+  r++;
+  put(r, 0, '위 금액으로 정산하였음을 확인합니다.'); merges.push(`A${r}:F${r}`); r += 2;
+  put(r, 0, `반환받은 사람 (임차인) : ${S.tenant || ''}        (서명)`); merges.push(`A${r}:C${r}`);
+  put(r, 3, `임대인 : ${S.landlord || ''}        (서명)`); merges.push(`D${r}:F${r}`); r += 2;
+  put(r, 0, korDate(S.settleDate)); merges.push(`A${r}:F${r}`); r++;
+  put(r, 0, `${S.office || ''} ${S.agent || ''}`.trim(), 6); merges.push(`A${r}:F${r}`);
+  const center = new Set();
+  const sheetRows = rows.map((cells, ri) => cells ? `<row r="${ri}">${cells.map((c, ci) => {
+    if (!c) return '';
+    const ref = col(ci) + ri;
+    if (typeof c.v === 'number') return `<c r="${ref}" s="${c.s}"><v>${c.v}</v></c>`;
+    return `<c r="${ref}" s="${c.s}" t="inlineStr"><is><t xml:space="preserve">${xe(c.v)}</t></is></c>`;
+  }).join('')}</row>` : '').join('');
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+<cols><col min="1" max="1" width="24" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="20" customWidth="1"/><col min="4" max="4" width="20" customWidth="1"/><col min="5" max="5" width="13" customWidth="1"/><col min="6" max="6" width="20" customWidth="1"/></cols>
+<sheetData>${sheetRows}</sheetData>
+<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>
+<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>
+<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="1"/></worksheet>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>
+<fonts count="3"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="18"/><name val="맑은 고딕"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F3F6"/></patternFill></fill></fills>
+<borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders>
+<cellStyleXfs count="1"><xf/></cellStyleXfs>
+<cellXfs count="8">
+<xf/>
+<xf borderId="1" applyBorder="1"><alignment vertical="center"/></xf>
+<xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf fontId="2" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="164" borderId="1" applyNumberFormat="1" applyBorder="1"/>
+<xf numFmtId="164" fontId="1" borderId="1" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>
+<xf fontId="1" applyFont="1"/>
+<xf fontId="1" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+</cellXfs></styleSheet>`;
+  const blob = zip([
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="이사정산" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', styles],
+    ['xl/worksheets/sheet1.xml', sheet]
+  ]);
+  return blob;
+}
+function exportXlsx() {
+  const blob = buildXlsx();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = fname() + '.xlsx';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+window.GS_MOVE = { show, calc, rentCalc, N, _state: () => S, buildXlsx };
+box = $m('tabMove');
+if (box && !box.hidden) show(); // #move 로 바로 들어온 경우
+})();
