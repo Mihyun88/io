@@ -268,13 +268,14 @@ function formHTML() {
   <div class="mv-row">
     ${fld('정산 방식', 'rent.mode', { w: 'w4', opts: [['none', '없음 (만기 퇴실)'], ['month', '일할 — 해당 월 일수로 나눔'], ['year', '일할 — 연 365일로 나눔']] })}
     ${r.mode === 'none' ? '' : `
-    ${fld('월세', 'rent.amount', { w: 'w2', num: 1, ph: '800,000' })}
+    ${fld('월세', 'rent.amount', { w: 'w4', num: 1, ph: '800,000' })}
     ${fld('입주일 (계약 시작일)', 'rent.moveIn', { w: 'w2', date: 1 })}
+    ${fld('퇴실일', 'moveOut', { w: 'w2', date: 1 })}
     ${fld('월세 내는 방식', 'rent.pay', { w: 'w4', opts: [['pre', '선불 — 미리 냄 (안 산 날 돌려줌)'], ['post', '후불·미납 — 산 날만큼 받음']] })}
     ${r.mode === 'month' ? fld('나눌 일수', 'rent.div', { w: 'w2', num: 1, ph: C.R && C.R.from ? `비우면 ${dim(C.R.from)}일` : '비우면 그 달 일수' }) : ''}
     ${fld('절사', 'rent.round', { w: 'w2', opts: [['1', '1원 단위'], ['10', '10원 미만'], ['100', '100원 미만']] })}
     <div class="w4 mv-fixed" id="mvRentCalc">${rentTxt(C.R)}</div>
-    <div class="w4 mv-hint" style="margin-top:0">퇴실일은 정산서에 넣은 날짜를 씁니다${S.moveOut ? ` (${md(S.moveOut)})` : ''}</div>
+    <div class="w4 mv-hint" style="margin-top:0">퇴실일은 정산서 오른쪽 위 '퇴실일'과 같은 칸입니다 (어디서 바꿔도 같이 바뀜)</div>
     <label class="w4" style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" data-k="rent.manual" ${r.manual ? 'checked' : ''} style="width:auto;height:auto"> 정산 기간 직접 입력</label>
     ${r.manual ? `
     ${fld('기간 시작', 'rent.from', { w: 'w2', date: 1 })}
@@ -533,6 +534,7 @@ function bind() {
     } else setK(k, t.type === 'checkbox' ? t.checked : t.value);
     save();
     if (inSheet(t)) {
+      if (k === 'moveOut') { const f = $m('mvForm')?.querySelector('[data-k="moveOut"]'); if (f) f.value = t.value; }
       hints();
       if (t.tagName === 'SELECT') renderSheetKeep(); // 항목 이동·수수료 방법은 바로 반영
       return; // 글자 입력 중에는 다시 그리지 않음 (칸을 벗어나면 반영)
