@@ -40,7 +40,7 @@ const presetItems = () => [
 const blank = () => ({
   title: '', settleDate: today(), moveOut: '', landlord: '', tenant: '',
   deposit: '',
-  rent: { mode: 'none', amount: '', from: '', to: '', dir: '+', div: '', round: '10', moveIn: '', pay: 'pre' },
+  rent: { mode: 'none', amount: '', from: '', to: '', dir: '+', div: '', round: '10', moveIn: '', pay: 'pre', manual: false },
   items: presetItems(),
   bank: { name: '', no: '', holder: '' },
   payTo: { who: '부동산', bank: '', no: '', holder: '' },
@@ -65,16 +65,39 @@ const getK = k => k.split('.').reduce((o, p) => o?.[p], S);
 const setK = (k, v) => { const ps = k.split('.'); const last = ps.pop(); const o = ps.reduce((o, p) => o[p], S); o[last] = v; };
 
 // ================= 계산 =================
+// 입주일·퇴실일 → 마지막 달 정산 기간 (선불: 안 산 날 환급 / 후불: 산 날 공제)
+function autoPeriod() {
+  const r = S.rent;
+  if (!r.moveIn || !S.moveOut) return { err: '입주일(계약 시작일)과 퇴실일을 넣으세요' };
+  if (S.moveOut < r.moveIn) return { err: '퇴실일이 입주일보다 빠릅니다' };
+  const mi = D(r.moveIn), mo = D(S.moveOut);
+  const day = mi.getDate();
+  const at = (y, m) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
+  let start = at(mo.getFullYear(), mo.getMonth());
+  if (start > mo) start = at(mo.getFullYear(), mo.getMonth() - 1);
+  if (start < mi) start = mi;
+  const end = new Date(at(start.getFullYear(), start.getMonth() + 1) - 864e5);
+  if (r.pay === 'pre') {
+    const from = new Date(+mo + 864e5);
+    if (from > end) return { err: '퇴실일이 월세 기간 마지막 날이라 정산할 날이 없습니다 (만기와 같음)' };
+    return { from: ymd(from), to: ymd(end), dir: '+', cycle: `${md(ymd(start))}~${md(ymd(end))}` };
+  }
+  return { from: ymd(start), to: ymd(mo), dir: '-', cycle: `${md(ymd(start))}~${md(ymd(end))}` };
+}
 function rentCalc() {
   const r = S.rent;
   if (r.mode === 'none') return null;
   const amt = N(r.amount);
-  if (!amt || !r.from || !r.to || r.to < r.from) return { err: '월세·기간을 넣으세요' };
-  const days = daysBetween(r.from, r.to);
+  if (!amt) return { err: '월세를 넣으세요' };
+  let from, to, dir, cycle;
+  if (r.manual) { from = r.from; to = r.to; dir = r.dir; if (!from || !to || to < from) return { err: '기간 시작·끝을 넣으세요' }; }
+  else { const P = autoPeriod(); if (P.err) return { err: P.err }; ({ from, to, dir, cycle } = P); }
+  const days = daysBetween(from, to);
+  if (days > 31) return { err: `정산 기간이 ${days}일입니다. 계약 기간 전체가 아니라 마지막 달의 날짜만 넣어야 합니다.` };
   const unit = +r.round || 1;
   let raw, formula;
   if (r.mode === 'month') {
-    const div = +r.div || dim(r.from);
+    const div = +r.div || dim(from);
     raw = amt / div * days;
     formula = `${F(amt)}/${div}일×${days}`;
   } else {
@@ -82,28 +105,7 @@ function rentCalc() {
     formula = `${F(amt)}×12/365×${days}`;
   }
   const val = Math.floor(raw / unit) * unit;
-  return { days, val, signed: r.dir === '+' ? val : -val, label: `${md(r.from)}~${md(r.to)} (${days}일)`, formula, kind: r.dir === '+' ? '월세 환급' : '월세 공제' };
-}
-// 입주일·퇴실일로 이번 달 월세 기간 자동 채우기
-function fillFromMoveIn() {
-  const r = S.rent;
-  if (!r.moveIn || !S.moveOut) return '입주일과 퇴실일을 먼저 넣으세요';
-  const mi = D(r.moveIn), mo = D(S.moveOut);
-  const day = mi.getDate();
-  const at = (y, m) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
-  let start = at(mo.getFullYear(), mo.getMonth());
-  if (start > mo) start = at(mo.getFullYear(), mo.getMonth() - 1);
-  const next = at(start.getFullYear(), start.getMonth() + 1);
-  const end = new Date(next - 864e5);
-  if (r.pay === 'pre') { // 선불: 이미 낸 이번 달 중 안 산 날 돌려줌
-    const from = new Date(+mo + 864e5);
-    if (from > end) return '퇴실일이 월세 기간 마지막 날이라 정산할 날이 없습니다';
-    r.from = ymd(from); r.to = ymd(end); r.dir = '+';
-  } else { // 후불: 이번 달 산 날만큼 공제
-    r.from = ymd(start); r.to = ymd(mo); r.dir = '-';
-  }
-  if (r.mode === 'none') r.mode = 'month';
-  return '';
+  return { days, val, from, to, cycle, signed: dir === '+' ? val : -val, label: `${md(from)}~${md(to)} (${days}일)`, formula, kind: dir === '+' ? '월세 환급' : '월세 공제' };
 }
 function calc() {
   const dep = N(S.deposit);
@@ -227,17 +229,18 @@ function formHTML() {
   <div class="mv-row">
     ${fld('정산 방식', 'rent.mode', { w: 'w4', opts: [['none', '없음 (만기 퇴실)'], ['month', '일할 — 해당 월 일수로 나눔'], ['year', '일할 — 연 365일로 나눔']] })}
     ${r.mode === 'none' ? '' : `
-    ${fld('월세', 'rent.amount', { w: 'w2', num: 1, ph: '579,000' })}
-    ${fld('처리', 'rent.dir', { w: 'w2', opts: [['+', '+ 임차인에게 돌려줌'], ['-', '− 보증금에서 공제']] })}
+    ${fld('월세', 'rent.amount', { w: 'w2', num: 1, ph: '800,000' })}
+    ${fld('월세 내는 방식', 'rent.pay', { w: 'w2', opts: [['pre', '선불 — 미리 냄 (안 산 날 돌려줌)'], ['post', '후불·미납 — 산 날만큼 받음']] })}
+    ${fld('입주일 (계약 시작일 · 월세 내는 날 기준)', 'rent.moveIn', { w: 'w2', date: 1 })}
+    <div class="w2 mv-hint" style="align-self:end;padding-bottom:6px">퇴실일은 위 '기본'에 넣은 날짜를 씁니다${S.moveOut ? ` (${md(S.moveOut)})` : ''}</div>
+    ${r.mode === 'month' ? fld('나눌 일수', 'rent.div', { w: 'w2', num: 1, ph: C.R && C.R.from ? `비우면 ${dim(C.R.from)}일` : '비우면 그 달 일수' }) : ''}
+    ${fld('절사', 'rent.round', { w: 'w2', opts: [['1', '1원 단위'], ['10', '10원 미만 절사'], ['100', '100원 미만 절사']] })}
+    <div class="w4 mv-fixed" id="mvRentCalc">${rentTxt(C.R)}</div>
+    <label class="w4" style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" data-k="rent.manual" ${r.manual ? 'checked' : ''} style="width:auto;height:auto"> 정산 기간을 직접 입력 (자동 계산이 사무실 방식과 다를 때만)</label>
+    ${r.manual ? `
     ${fld('기간 시작', 'rent.from', { w: 'w2', date: 1 })}
     ${fld('기간 끝 (포함)', 'rent.to', { w: 'w2', date: 1 })}
-    ${r.mode === 'month' ? fld('나눌 일수', 'rent.div', { w: 'w2', num: 1, ph: r.from ? `비우면 ${dim(r.from)}일` : '비우면 시작월 일수' }) : ''}
-    ${fld('절사', 'rent.round', { w: 'w2', opts: [['1', '1원 단위'], ['10', '10원 미만 절사'], ['100', '100원 미만 절사']] })}
-    <div class="w4 mv-sub">기간 자동 채우기 — 입주일과 월세 방식을 고르고 버튼을 누르면 퇴실일 기준으로 기간이 채워집니다.</div>
-    ${fld('입주일 (월세 기준일)', 'rent.moveIn', { w: 'w2', date: 1 })}
-    ${fld('월세 방식', 'rent.pay', { w: 'w2', opts: [['pre', '선불 (안 산 날 환급)'], ['post', '후불 (산 날 공제)']] })}
-    <div class="w4" style="display:flex;align-items:center;gap:8px"><button type="button" data-mv="fillRent">입주일로 기간 채우기</button><span class="mv-hint" id="mvRentMsg"></span></div>
-    <div class="w4 mv-fixed" id="mvRentCalc">${rentTxt(C.R)}</div>`}
+    ${fld('처리', 'rent.dir', { w: 'w4', opts: [['+', '+ 임차인에게 돌려줌'], ['-', '− 보증금에서 공제']] })}` : ''}`}
   </div>
   <h3>공과금·기타 정산</h3>
   ${items}
@@ -397,8 +400,8 @@ function doPrint() {
 function bind() {
   box.addEventListener('input', e => {
     const k = e.target.getAttribute('data-k'); if (!k) return;
-    setK(k, e.target.value); save();
-    if (['rent.mode', 'rent.from', 'branch', 'payTo.who'].includes(k)) renderForm(); else hints();
+    setK(k, e.target.type === 'checkbox' ? e.target.checked : e.target.value); save();
+    if (['rent.mode', 'rent.manual', 'moveOut', 'branch', 'payTo.who'].includes(k)) renderForm(); else hints();
     clearTimeout(bind.t); bind.t = setTimeout(renderSheet, 120);
   });
   box.addEventListener('change', e => { // 금액 칸은 쉼표로 정리
@@ -453,7 +456,6 @@ function bind() {
     else if (a === 'addItem') { S.items.push({ name: '', amt: '', dir: '-', how: 'dep', note: '' }); save(); renderForm(); }
     else if (a === 'delItem') { S.items.splice(+b.dataset.i, 1); save(); renderForm(); renderSheet(); }
     else if (a === 'presetItems') { if (confirm('공과금 항목을 기본 5개로 되돌릴까요? (입력한 항목은 지워집니다)')) { S.items = presetItems(); save(); renderForm(); renderSheet(); } }
-    else if (a === 'fillRent') { const msg = fillFromMoveIn(); save(); renderForm(); renderSheet(); const m = $m('mvRentMsg'); if (m) m.textContent = msg || '채웠습니다'; }
   });
 }
 
