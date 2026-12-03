@@ -80,8 +80,9 @@ function adjAuto(addr, date) {
   if (GG_ADJ.some(x => addr.includes(x)) && date >= '2025-10-16') return true;
   return false;
 }
-const adjNow = (h, date) => h.adjNow === 'y' ? true : h.adjNow === 'n' ? false : adjAuto(h.addr, date);
-const adjAcq = h => h.adjAcq === 'y' ? true : h.adjAcq === 'n' ? false : adjAuto(h.addr, h.acqDate);
+const hAddr = h => [h.addr, h.fullAddr].filter(Boolean).join(' '); // 불러오기로 얻은 시·구 포함 주소도 함께
+const adjNow = (h, date) => h.adjNow === 'y' ? true : h.adjNow === 'n' ? false : adjAuto(hAddr(h), date);
+const adjAcq = h => h.adjAcq === 'y' ? true : h.adjAcq === 'n' ? false : adjAuto(hAddr(h), h.acqDate);
 
 // ================= 세율표 =================
 const PIT = [[1400e4, .06, 0], [5000e4, .15, 126e4], [8800e4, .24, 576e4], [15e7, .35, 1544e4], [3e8, .38, 1994e4], [5e8, .40, 2594e4], [10e8, .42, 3594e4], [Infinity, .45, 6594e4]];
@@ -433,6 +434,7 @@ function houseCard(h, i) {
     ${fld('이름(별칭)', k + '.name', { ph: '예: A 마포 래미안' })}
     ${fld('유형', k + '.type', { t: 'sel', opts: typeOpts })}
     ${fld('주소', k + '.addr', { w: 'full', ph: '마포구 아현동 777' })}
+    ${h.fullAddr ? `<div class="mv full">조회된 주소: ${esc(h.fullAddr)}</div>` : ''}
     ${fld('동', k + '.dong')}${fld('호', k + '.ho')}
     <div class="full"><button type="button" class="sm" data-act="fetch" data-i="${i}">주소로 공시가·면적·실거래 불러오기</button> <span class="mv" id="fs${i}"></span></div>
     ${fld('취득일', k + '.acqDate', { t: 'date' })}
@@ -442,8 +444,8 @@ function houseCard(h, i) {
     ${fld('실거주 기간(년)', k + '.resYears', { ph: '5' })}
     ${fld('전용면적(㎡)', k + '.area')}
     ${fld('공시가격', k + '.pub', { t: 'money' })}
-    ${fld('현재 조정지역', k + '.adjNow', { t: 'sel', opts: [['auto', `자동 (${adjAuto(h.addr) ? '예' : '아니오'})`], ['y', '예'], ['n', '아니오']] })}
-    ${fld('취득 당시 조정', k + '.adjAcq', { t: 'sel', opts: [['auto', `자동 (${adjAuto(h.addr, h.acqDate) ? '예' : '아니오'})`], ['y', '예'], ['n', '아니오']] })}
+    ${fld('현재 조정지역', k + '.adjNow', { t: 'sel', opts: [['auto', `자동 (${adjAuto(hAddr(h)) ? '예' : '아니오'})`], ['y', '예'], ['n', '아니오']] })}
+    ${fld('취득 당시 조정', k + '.adjAcq', { t: 'sel', opts: [['auto', `자동 (${adjAuto(hAddr(h), h.acqDate) ? '예' : '아니오'})`], ['y', '예'], ['n', '아니오']] })}
     ${tr}
     <div class="full" style="text-align:right"><button type="button" class="sm" data-act="delh" data-i="${i}">이 주택 삭제</button></div>
   </div></details>`;
@@ -482,7 +484,11 @@ function formHTML() {
   const sec = t => `<div class="w4 tx-sec">${t}</div>`;
   if (m === 'buy') return `<div class="tx-form">
     ${sec('매물')}
-    ${fld('매수 주소 (선택)', 'buy.addr', { w: 'w2', ph: '자동으로 조정지역 판단' })}
+    ${fld('매수 주소 (선택)', 'buy.addr', { w: 'w2', ph: '마포구 대흥로 175 / 마포구 아현동 777' })}
+    ${fld('동', 'buy.dong', { ph: '107' })}
+    ${fld('호', 'buy.ho', { ph: '904' })}
+    <div class="w4"><button type="button" class="sm" data-act="fetchBuy">주소로 공시가·면적·실거래 불러오기</button> <span class="mv" id="fsBuy" style="display:inline">${S.buy.unitName ? esc(S.buy.unitName) + ' 불러옴 · ' + esc((S.buy.fullAddr || '').split(' ').slice(0, 4).join(' ')) : ''}</span></div>
+    ${S.buy.trades ? tradesTable(S.buy.trades, 'w4') : ''}
     ${fld('매매가', 'buy.price', { t: 'money', ph: '20억' })}
     ${fld('전용면적(㎡)', 'buy.area', { ph: '84.9' })}
     ${fld('공시가격', 'buy.pub', { t: 'money', ph: '비우면 매매가×70%' })}
@@ -552,7 +558,8 @@ function resBuy() {
   if (!price) return '<p class="note">매매가를 넣으면 총비용이 계산됩니다.</p>';
   const offi = !!b.offi, area = +b.area || 0;
   const before = b.homesBefore !== '' && b.homesBefore != null ? +b.homesBefore : countHomes();
-  const adj = b.adj === 'y' ? true : b.adj === 'n' ? false : (b.addr ? adjAuto(b.addr) : true);
+  const ba = [b.addr, b.fullAddr].filter(Boolean).join(' '); // 불러오기 했으면 도로명 전체 주소(시·구 포함)도 함께 판단
+  const adj = b.adj === 'y' ? true : b.adj === 'n' ? false : (ba ? adjAuto(ba) : true);
   const housesAfter = offi ? before : before + 1;
   const A = acqTax({ price, area, offi, houses: housesAfter, adj, tempTwo: b.tempTwo, firstHome: b.firstHome && before === 0 });
   const bf = brokerFee(price, offi ? 'offi' : 'apt', area);
@@ -570,7 +577,7 @@ function resBuy() {
   const gap = have - own;
 
   SIDE.basis.push(...A.notes, bf.note, ...L.notes);
-  if (!offi && adj && (!b.addr || /서울/.test(b.addr) || guOf(b.addr))) SIDE.warn.push('서울 아파트 = 토지거래허가구역: 허가 후 4개월 내 입주·2년 실거주 의무, 전세 낀 매수(갭투자) 불가');
+  if (!offi && adj && (!ba || /서울/.test(ba) || guOf(ba))) SIDE.warn.push('서울 아파트 = 토지거래허가구역: 허가 후 4개월 내 입주·2년 실거주 의무, 전세 낀 매수(갭투자) 불가');
   SIDE.warn.push('규제지역 주택 매수 → 자금조달계획서 + 증빙서류 제출');
   if (b.loanWant && M(b.loanWant) > L.limit) SIDE.warn.push(`희망 대출 ${W(M(b.loanWant))}이 한도 ${W(L.limit)}를 넘어 한도로 계산했습니다`);
   if (borrow) SIDE.basis.push(`차용: 적정이자 4.6%, 실제 이자와 차이가 연 1천만원 이하면 증여 아님 → 무이자 가능 한도 약 ${W(1e7 / .046)}. 차용증·이자 지급 기록 필요`);
@@ -828,30 +835,64 @@ function renderAll() {
 }
 
 // ================= 주소 자동 조회 =================
+// 주소·동·호 → 면적, 공시가, 건물명, 오피스텔 여부, 최근 실거래
+async function lookupUnit(addr, dong, ho, st) {
+  const R = await lookup(addr, dong, ho);
+  const expos = R.bld.expos || [];
+  const jeon = expos.filter(e => String(e.exposPubuseGbCd) === '1');
+  const area = jeon.reduce((s, e) => s + (+e.area || 0), 0);
+  const unitUse = jeon.length ? ((jeon[0].etcPurps || '').trim() || jeon[0].mainPurpsCdNm) : (R.bld.title?.etcPurps || '');
+  const offi = /오피스텔/.test(unitUse);
+  const apt = R.land.apt[0];
+  if (st) st.textContent = '실거래 조회 중…';
+  const trades = await fetchTrades(R.pnu, R.parcelAddr, offi, area);
+  return {
+    area: area ? String(Math.round(area * 100) / 100) : '',
+    pub: apt?.pblntfPc ? String(+apt.pblntfPc / 1e4) : '',
+    name: (R.bld.title?.bldNm || '').trim() + (R.dong ? ` ${R.dong}동` : '') + (R.ho ? ` ${R.ho}호` : ''),
+    offi, trades, fullAddr: [R.roadAddr, R.parcelAddr].filter(Boolean).join(' ')
+  };
+}
 async function fetchHouse(i) {
   const h = S.houses[i];
   const st = $t('fs' + i);
   if (!h.addr) { st.textContent = '주소를 먼저 넣으세요'; return; }
   st.textContent = '조회 중…';
   try {
-    const R = await lookup(h.addr, h.dong, h.ho);
-    const expos = R.bld.expos || [];
-    const jeon = expos.filter(e => String(e.exposPubuseGbCd) === '1');
-    const area = jeon.reduce((s, e) => s + (+e.area || 0), 0);
-    const unitUse = jeon.length ? ((jeon[0].etcPurps || '').trim() || jeon[0].mainPurpsCdNm) : (R.bld.title?.etcPurps || '');
-    const offi = /오피스텔/.test(unitUse);
-    const apt = R.land.apt[0];
-    if (area) h.area = String(Math.round(area * 100) / 100);
-    if (apt?.pblntfPc) h.pub = String(+apt.pblntfPc / 1e4);
-    if (!h.name) h.name = (R.bld.title?.bldNm || '').trim() + (R.dong ? ` ${R.dong}동` : '') + (R.ho ? ` ${R.ho}호` : '');
-    if (offi && h.type === 'apt') h.type = 'offiRes';
-    st.textContent = '실거래 조회 중…';
-    h.trades = await fetchTrades(R.pnu, R.parcelAddr, offi, area);
+    const U = await lookupUnit(h.addr, h.dong, h.ho, st);
+    if (!U.area && !U.pub) { st.textContent = `찾은 주소: ${U.fullAddr || '없음'} — 이 동·호 정보가 없습니다. 주소에 구 이름을 넣어 다시 시도하세요 (예: 마포구 대흥로 175)`; return; }
+    if (U.area) h.area = U.area;
+    if (U.pub) h.pub = U.pub;
+    if (!h.name) h.name = U.name;
+    if (U.offi && h.type === 'apt') h.type = 'offiRes';
+    h.fullAddr = U.fullAddr;
+    h.trades = U.trades;
     if (!h.value && h.trades.length) h.value = String(h.trades[0].p / 1e4);
     h._open = true;
     persist(); renderAll();
   } catch (e) { st.textContent = '조회 실패: ' + e.message; }
 }
+async function fetchBuy() {
+  const b = S.buy;
+  const st = $t('fsBuy');
+  if (!b.addr) { st.textContent = '매수 주소를 먼저 넣으세요'; return; }
+  st.textContent = '조회 중…';
+  try {
+    const U = await lookupUnit(b.addr, b.dong, b.ho, st);
+    if (!U.area && !U.pub) { st.textContent = `찾은 주소: ${U.fullAddr || '없음'} — 이 동·호 정보가 없습니다. 주소에 구 이름을 넣어 다시 시도하세요 (예: 마포구 대흥로 175)`; return; }
+    if (U.area) b.area = U.area;
+    if (U.pub) b.pub = U.pub;
+    b.offi = U.offi;
+    b.unitName = U.name;
+    b.fullAddr = U.fullAddr;
+    b.trades = U.trades;
+    if (!b.price && b.trades.length) b.price = String(b.trades[0].p / 1e4);
+    persist(); renderAll();
+  } catch (e) { st.textContent = '조회 실패: ' + e.message; }
+}
+const tradesTable = (list, cls = '') => list.length
+  ? `<div class="trades ${cls}"><table><tr><th>계약일</th><th>면적</th><th>층</th><th>금액</th></tr>${list.slice(0, 15).map(t => `<tr><td>${t.d}</td><td>${t.a}</td><td>${t.f}</td><td>${W(t.p)}</td></tr>`).join('')}</table></div>`
+  : `<div class="mv ${cls}">최근 6개월 같은 건물·면적 실거래 없음</div>`;
 async function fetchTrades(pnu, parcelAddr, offi, area) {
   const sgg = pnu.slice(0, 5), umd = pnu.slice(5, 10), bun = pnu.slice(11, 15), ji = pnu.slice(15, 19);
   const jibun = `${+bun}${+ji ? '-' + (+ji) : ''}`;
@@ -924,6 +965,10 @@ function bind(root) {
     if (!k) return;
     const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     setK(k, v);
+    // 매수 주소가 바뀌면 이전에 불러온 건물 정보는 버림 (입력 중 화면은 그대로 두고 상태만)
+    if (/^buy\.(addr|dong|ho)$/.test(k) && S.buy.fullAddr) { S.buy.fullAddr = ''; S.buy.unitName = ''; S.buy.trades = null; const s = $t('fsBuy'); if (s) s.textContent = '주소 변경됨 — 다시 불러오세요'; }
+    const hm = k.match(/^houses\.(\d+)\.addr$/);
+    if (hm && S.houses[+hm[1]]) S.houses[+hm[1]].fullAddr = '';
     const mv = root.querySelector(`[data-mv="${CSS_ESC(k)}"]`);
     if (mv) mv.textContent = v ? W(M(v)) : '';
     persist();
@@ -940,6 +985,7 @@ function bind(root) {
     if (act === 'addh') { const h = blankHouse(); h._open = true; S.houses.push(h); persist(); renderAll(); }
     else if (act === 'delh') { if (confirm('이 주택을 목록에서 뺄까요?')) { S.houses.splice(i, 1); S.order.sel = {}; persist(); renderAll(); } }
     else if (act === 'fetch') fetchHouse(i);
+    else if (act === 'fetchBuy') fetchBuy();
     else if (act === 'new') { if (confirm('현재 입력을 지우고 새 상담을 시작할까요? (서버에 저장한 건 남아 있습니다)')) { S = blank(); persist(); renderAll(); } }
     else if (act === 'save') {
       a.disabled = true; const t = a.textContent; a.textContent = '저장 중…';
