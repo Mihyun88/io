@@ -397,6 +397,11 @@ label.chk input{width:auto!important;margin:0}
 .side li{font-size:12px;margin-bottom:6px;line-height:1.45}
 .side .w{color:#b42318}
 .good{color:#067647}.bad{color:#b42318}
+.tx-res table.ytab th{width:auto;font-size:12px}
+.tx-res table.ytab td{font-size:13px;vertical-align:top}
+.tx-res table.ytab td.r{white-space:nowrap}
+.tx-res table.ytab td.note{font-size:11.5px;line-height:1.45}
+.tx-res table.ytab tr.ybest td{background:#ecfdf3}
 .tx-res details{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:6px 0}
 .tx-res details summary{cursor:pointer;font-size:13px}
 .trades{font-size:12px;max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:4px 10px 10px}
@@ -673,7 +678,7 @@ function resSell() {
       ${tr('양도가', WON(price), '')}${tr('양도세 + 지방소득세', '-' + WON(R.total), '')}${tr('중개보수' + (S.sell.vat ? ' (부가세 포함)' : ''), '-' + WON(fee), bf.note)}
       ${loan ? tr('대출 상환', '-' + WON(loan), '') : ''}${dep ? tr('임차보증금 반환', '-' + WON(dep), '') : ''}
       ${tr('<b>실수령</b>', `<b>${WON(net)}</b>`, '')}
-    </table><p class="note">신고·납부 기한: 양도일이 속한 달의 말일부터 2개월 이내 (예정신고)</p>${timingTips(h, date, price)}</div>`;
+    </table><p class="note">신고·납부 기한: 양도일이 속한 달의 말일부터 2개월 이내 (예정신고)</p>${yearTable([h], date, 0, () => price)}${timingTips(h, date, price)}</div>`;
 }
 
 function timingTips(h, date, price) {
@@ -690,6 +695,31 @@ function timingTips(h, date, price) {
     }
   }
   return tips.length ? `<h4>매도 시점 알림</h4><ul style="font-size:13px">${tips.map(t => `<li>${t}</li>`).join('')}</ul>` : '';
+}
+
+// 매도 연도별 비교: 같은 월·일에 해마다 팔았을 때 (시세는 지금과 같다고 가정)
+function yearTable(sel, d0, gap, priceOf) {
+  const y0 = yearOf(d0), md = d0.slice(5) === '02-29' ? '02-28' : d0.slice(5);
+  const last = Math.max(2029, y0 + 2), ys = [];
+  for (let y = y0; y <= last && ys.length < 5; y++) ys.push(y);
+  const nm = h => esc(h.name || `주택 ${S.houses.indexOf(h) + 1}`);
+  const rows = ys.map(y => {
+    const ds = sel.map((_, i) => addMonths(`${y}-${md}`, gap * i));
+    const b = perms(sel).map(o => ({ o, run: runSales(S.houses, o.map((h, i) => ({ h, date: ds[i], price: priceOf(h) }))) }))
+      .sort((a, b) => a.run.total - b.run.total)[0];
+    return { y, ds, b };
+  });
+  const base = rows[0].b.run.total, min = Math.min(...rows.map(r => r.b.run.total));
+  const multi = sel.length > 1;
+  const body = rows.map((r, i) => {
+    const d = r.b.run.total - base;
+    const why = r.b.run.items.map(R => `${multi ? nm(R.h) + ' ' : ''}${R.ratio === 0 ? '비과세' : `${R.ratio < 1 ? '비과세(12억 초과분만 과세) · ' : ''}보유 ${R.holdY}년${R.sur ? ` · 중과 +${Math.round(R.sur * 100)}%p` : ''} · 장특 ${P(R.ltdRate)}`}`).join('<br>');
+    return `<tr${r.b.run.total === min ? ' class="ybest"' : ''}><td><b>${r.y}년</b>${r.b.run.total === min ? ' <span class="good">최저</span>' : ''}<div class="note">${multi ? r.ds.map(dot).join(' / ') : dot(r.ds[0])}</div>${multi ? `<div class="note">${r.b.o.map(nm).join(' → ')}</div>` : ''}</td>
+      <td class="r"><b>${W(r.b.run.total)}</b><div class="note">${i === 0 ? '기준' : `<span class="${d < 0 ? 'good' : d > 0 ? 'bad' : ''}">${d < 0 ? '−' : d > 0 ? '+' : '±'}${W(Math.abs(d))}</span>`}</div></td>
+      <td class="note">${why}</td></tr>`;
+  }).join('');
+  return `<h4>매도 연도별 비교</h4><table class="ytab"><tr><th>매도 연도${multi ? ' · 순서' : ''}</th><th>세금 합계 (${rows[0].y}년 대비)</th><th>이유</th></tr>${body}</table>
+    <p class="note">같은 월·일에 판다고 보고 계산했어요. 시세는 지금과 같다고 가정 (오르내림 미반영). 2027년 이후 세율은 국회 통과된 개정안 기준이에요. 일시적 2주택 처분기한이 지나면 비과세가 사라질 수 있어요.</p>`;
 }
 
 function perms(a) { if (a.length <= 1) return [a]; const o = []; a.forEach((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).forEach(p => o.push([x, ...p]))); return o; }
@@ -712,7 +742,7 @@ function resOrder() {
     ${res.length > 1 ? `<div class="s good">가장 불리한 순서보다 ${W(worst.run.total - best.run.total)} 절감</div>` : ''}</div>`;
   h += `<div class="cmp">${res.slice(0, 6).map((r, i) => `<div class="${i === 0 ? 'best' : ''}"><div class="t">${r.o.map(nm).join(' → ')}</div><div class="n">${W(r.run.total)}</div>
     <div class="note">${r.run.items.map(R => `${nm(R.h)} ${R.ratio === 0 ? '비과세' : W(R.total)}${R.sur ? ' (중과)' : ''}`).join('<br>')}</div></div>`).join('')}</div>`;
-  h += `<div class="tx-res">${best.run.items.map((R, i) => `<details ${i === 0 ? 'open' : ''}><summary>${i + 1}. ${nm(R.h)} — ${dot(R.saleDate)} 매도, ${R.n}주택 상태 · ${W(R.total)}</summary>${cgtTable(R)}</details>`).join('')}</div>`;
+  h += `<div class="tx-res">${yearTable(sel, d0, gap, x => M(x.value))}<h4>가장 유리한 순서 상세 (${dot(d0)} 기준)</h4>${best.run.items.map((R, i) => `<details ${i === 0 ? 'open' : ''}><summary>${i + 1}. ${nm(R.h)} — ${dot(R.saleDate)} 매도, ${R.n}주택 상태 · ${W(R.total)}</summary>${cgtTable(R)}</details>`).join('')}</div>`;
   // 매도 시점 대안: 해를 나누기 / 2027년으로 미루기
   const bestOf = ds => perms(sel).map(o => ({ o, run: runSales(S.houses, o.map((x, i) => ({ h: x, date: ds[i], price: M(x.value) }))) })).sort((a, b) => a.run.total - b.run.total)[0];
   const alts = [];
