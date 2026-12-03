@@ -156,8 +156,8 @@ body.movemode .wrap{max-width:1560px}
 .mv-case span{color:var(--muted);font-size:13px;white-space:nowrap}
 /* A4 정산서 */
 .mv-paper{background:#fff;border:1px solid var(--line);box-shadow:0 1px 6px rgba(0,0,0,.06)}
-.mv-sheet{width:210mm;min-height:297mm;box-sizing:border-box;padding:12mm 13mm;color:#111;font-size:12.5px}
-.mv-sheet h1{text-align:center;font-size:22px;margin:0 0 10px;letter-spacing:1px}
+.mv-sheet{width:210mm;min-height:297mm;box-sizing:border-box;padding:10mm 13mm;color:#111;font-size:12.5px}
+.mv-sheet h1{text-align:center;font-size:21px;margin:0 0 6px;letter-spacing:1px}
 .mv-sheet table{width:100%;border-collapse:collapse;margin:0}
 .mv-sheet th,.mv-sheet td{border:1px solid #444!important;padding:6px 7px!important;font-size:12.5px!important;vertical-align:middle!important}
 .mv-sheet th{background:#f1f3f6;text-align:center!important;font-weight:600}
@@ -167,13 +167,20 @@ body.movemode .wrap{max-width:1560px}
 .mv-sheet .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
 .mv-sheet .cap{font-weight:700;font-size:13px;margin:0 0 4px}
 .mv-sheet table.pair{margin:8px 0}
-.mv-sheet .sum{border:2px solid #111;padding:6px 10px;margin:6px 0 4px;background:#f5f8ff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.mv-sheet .sum .st,.mv-sheet .hand .st{font-weight:700;font-size:13.5px;margin-bottom:3px}
-.mv-sheet .sum table td{border:none!important;border-bottom:1px dotted #aab!important;padding:3px 4px!important;font-size:12px!important;background:none;white-space:nowrap}
-.mv-sheet .sum table td.muted{font-size:11px!important}
-.mv-sheet .sum .sn{margin-top:5px;font-size:13px}
-.mv-sheet .sum .hl{font-size:15px;background:#fff3a8;padding:0 4px}
-.mv-sheet .hand{margin-top:12px;border:1.5px solid #111;padding:6px 10px}
+.mv-sheet .refund{border:2px solid #111;margin:8px 0}
+.mv-sheet .refund .big{border:none;margin:0;padding:7px 12px}
+.mv-sheet .refund .bank{border:none;border-top:1px solid #999;margin:0;padding:7px 12px}
+.mv-sheet .sum{margin:6px 0 4px}
+.mv-sheet .sum .st,.mv-sheet .hand .st{font-weight:700;font-size:13.5px;margin-bottom:4px}
+.mv-sheet .sum .cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mv-sheet .sum .card{border:1.5px solid #111;display:flex;flex-direction:column}
+.mv-sheet .sum .ch{background:#eef2f8;font-weight:700;font-size:13.5px;padding:5px 10px;border-bottom:1px solid #111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.mv-sheet .sum .sg{font-size:11px;color:#666;font-weight:700;padding:5px 10px 1px}
+.mv-sheet .sum .sr{display:flex;justify-content:space-between;padding:1px 10px 1px 16px;font-size:12.5px}
+.mv-sheet .sum .sr em{font-style:normal;color:#777;font-size:11.5px}
+.mv-sheet .sum .ct{margin-top:auto;display:flex;justify-content:space-between;align-items:center;border-top:1px solid #111;padding:6px 10px;font-weight:700;font-size:13px;background:#fff3a8;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.mv-sheet .sum .ct b{font-size:16px}
+.mv-sheet .hand{margin-top:8px;border:1.5px solid #111;padding:6px 10px}
 .mv-sheet .hand td,.mv-sheet .hand th{padding:4px 7px!important;font-size:12px!important}
 .mv-sheet .hand .hs{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:4px;font-size:12.5px}
 .mv-sheet .hand .hs .sl{flex:0 0 46%;border-bottom:1px solid #111;padding:10px 0 3px}
@@ -194,7 +201,7 @@ body.movemode .wrap{max-width:1560px}
 .mv-sheet table.fee{margin-bottom:2px}
 .mv-sheet .sign{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}
 .mv-sheet .sign div{border-bottom:1px solid #111;padding:16px 0 4px;font-size:13px}
-.mv-sheet .foot{margin-top:16px;text-align:center;font-size:13px}
+.mv-sheet .foot{margin-top:10px;text-align:center;font-size:13px}
 .mv-sheet .muted{color:#666;font-size:11.5px}
 @page mvA4{size:A4;margin:0}
 .mv-sheet{page:mvA4}
@@ -335,14 +342,22 @@ function flows(C) {
   else if (C.refund < 0) f.push([t, l, '보증금 초과 정산', -C.refund, '']);
   if (C.sepNet < 0) f.push([t, payWho, '관리비·공과금', -C.sepNet, payAcct]);
   else if (C.sepNet > 0) f.push([payWho, t, '관리비·공과금 환급', C.sepNet, bankText()]);
-  if (C.tFee.base && S.fee.tenantHow === 'sep') f.push([t, o, '중개수수료 (부가세 포함)', C.tFee.total, officeAcct()]);
-  if (C.lFee.base) f.push([l, o, '중개수수료 (부가세 포함)', C.lFee.total, officeAcct()]);
+  if (C.tFee.base && S.fee.tenantHow === 'sep') f.push([t, o, '중개수수료·부가세', C.tFee.total, officeAcct()]);
+  if (C.lFee.base) f.push([l, o, '중개수수료·부가세', C.lFee.total, officeAcct()]);
   if (C.handNet < 0) f.push([t, nx, '인계 금액', -C.handNet, nextAcct()]);
   else if (C.handNet > 0) f.push([nx, t, '인계 금액', C.handNet, bankText()]);
   // 임차인 기준 최종
   let get = 0, pay = 0;
   f.forEach(r => { if (r[1] === t) get += r[3]; if (r[0] === t) pay += r[3]; });
-  return { rows: f, get, pay, net: get - pay };
+  // 사람별로: 받을 돈 / 보낼 돈 [내용, 상대, 금액]
+  const short = s => s.split(' ')[0] === '다음' ? '다음 세입자' : s.split(' ')[0];
+  const side = who => ({
+    get: f.filter(r => r[1] === who).map(r => [r[2], short(r[0]), r[3]]),
+    pay: f.filter(r => r[0] === who).map(r => [r[2], short(r[1]), r[3]])
+  });
+  const T = side(t), Lp = side(l);
+  const sumOf = a => a.reduce((s, x) => s + x[2], 0);
+  return { rows: f, get, pay, net: get - pay, t, l, T, L: Lp, lNet: sumOf(Lp.pay) - sumOf(Lp.get) };
 }
 
 function sheetHTML() {
@@ -364,10 +379,14 @@ function sheetHTML() {
     ${FR.map(f => `<tr><td>${esc(f[0])}</td><td class="r">${F(f[1])}</td><td class="r">${F(f[2])}</td><td class="r"><b>${F(f[3])}</b></td><td class="c">${esc(f[4])}</td></tr>`).join('')}
     </table><div class="feeacct"><span class="bl">중개수수료 입금 계좌</span><span class="bv">${esc(officeAcct())}</span></div>` : '';
   const FL = flows(C);
-  const sumBox = FL.rows.length ? `<div class="sum"><div class="st">한눈에 보기 — 누가 누구에게 얼마</div><table>
-    <colgroup><col style="width:33%"><col style="width:21%"><col style="width:14%"><col></colgroup>
-    ${FL.rows.map(r => `<tr><td><b>${esc(r[0])}</b> → <b>${esc(r[1])}</b></td><td>${esc(r[2])}</td><td class="r"><b>${F(r[3])}원</b></td><td class="muted">${esc(r[4].replace('예금주 ', ''))}</td></tr>`).join('')}
-    </table>${FL.pay ? `<div class="sn">임차인 기준 : 받을 돈 <b>${F(FL.get)}원</b> − 낼 돈 <b>${F(FL.pay)}원</b> = 실제로 남는 돈 <b class="hl">${F(FL.net)}원</b></div>` : ''}</div>` : '';
+  const lines = (title, arr, to) => arr.length ? `<div class="sg">${title}</div>${arr.map(x => `<div class="sr"><span>${esc(x[0])} <em>(${esc(x[1])}${to ? '에게' : '에게서'})</em></span><b>${F(x[2])}원</b></div>`).join('')}` : '';
+  const card = (name, P, total, totLabel) => `<div class="card"><div class="ch">${esc(name)}</div>
+    ${lines('받을 돈', P.get, false)}${lines('보낼 돈', P.pay, true)}
+    <div class="ct"><span>${totLabel}</span><b>${F(total)}원</b></div></div>`;
+  const sumBox = FL.rows.length ? `<div class="sum"><div class="st">정산 요약</div><div class="cards">
+    ${card(FL.t, FL.T, FL.net, FL.T.pay.length ? '실제로 남는 돈' : '받을 돈 합계')}
+    ${card(FL.l, FL.L, FL.lNet, FL.L.get.length ? '실제로 보낼 돈' : '보낼 돈 합계')}
+    </div></div>` : '';
   const hn = Math.abs(C.handNet);
   const handBox = C.handItems.length ? `<div class="hand"><div class="st">다음 세입자 인계 확인</div><table>
     <colgroup><col style="width:14%"><col style="width:36%"><col style="width:14%"><col></colgroup>
@@ -381,8 +400,8 @@ function sheetHTML() {
     ${sumBox}
     ${pair(L, R, C)}
     ${feeTbl}
-    <div class="big"><span>보증금 반환금액 (임대인 → 임차인)${C.feeDed ? `<small>정산 합계 ${F(C.base)} − 중개수수료 ${F(C.feeDed)}</small>` : ''}</span><span>${F(C.refund)}원</span></div>
-    <div class="bank"><span class="bl">보증금 반환 계좌</span><span class="bv">${esc(bankText()) || '&nbsp;'}</span></div>
+    <div class="refund"><div class="big"><span>보증금 반환금액 (임대인 → 임차인)${C.feeDed ? `<small>정산 합계 ${F(C.base)} − 중개수수료 ${F(C.feeDed)}</small>` : ''}</span><span>${F(C.refund)}원</span></div>
+    <div class="bank"><span class="bl">반환 계좌</span><span class="bv">${esc(bankText()) || '&nbsp;'}</span></div></div>
     ${C.R?.err ? `<div class="line muted">월세 정산: ${C.R.err}</div>` : ''}
     ${S.memo ? `<div class="line">비고 : ${esc(S.memo)}</div>` : ''}
     <div class="line muted" style="margin-top:10px">위 금액으로 정산하였음을 확인합니다.</div>
@@ -556,11 +575,17 @@ function buildXlsx() {
   put(r, 0, `임대인 : ${S.landlord || ''}`); put(r, 3, `임차인 : ${S.tenant || ''}`); r += 2;
   const FL = flows(C);
   if (FL.rows.length) {
-    put(r, 0, '한눈에 보기 — 누가 누구에게 얼마', 6); merges.push(`A${r}:F${r}`); r++;
-    ['보내는 사람 → 받는 사람', '', '내용', '금액', '계좌', ''].forEach((t, c) => put(r, c, t, 2)); merges.push(`A${r}:B${r}`, `E${r}:F${r}`); r++;
-    FL.rows.forEach(f => { put(r, 0, `${f[0]} → ${f[1]}`, 1); put(r, 1, '', 1); put(r, 2, f[2], 1); put(r, 3, f[3], 5); put(r, 4, f[4], 1); put(r, 5, '', 1); merges.push(`A${r}:B${r}`, `E${r}:F${r}`); r++; });
-    if (FL.pay) { put(r, 0, `임차인 기준 : 받을 돈 ${F(FL.get)}원 − 낼 돈 ${F(FL.pay)}원 = 실제로 남는 돈 ${F(FL.net)}원`, 6); merges.push(`A${r}:F${r}`); r++; }
-    r++;
+    put(r, 0, '정산 요약', 6); merges.push(`A${r}:F${r}`); r++;
+    put(r, 0, FL.t, 2); put(r, 1, '', 2); put(r, 2, '', 2); merges.push(`A${r}:C${r}`);
+    put(r, 3, FL.l, 2); put(r, 4, '', 2); put(r, 5, '', 2); merges.push(`D${r}:F${r}`); r++;
+    const ls = P => [...P.get.map(x => [`받을 돈 · ${x[0]} (${x[1]}에게서)`, x[2]]), ...P.pay.map(x => [`보낼 돈 · ${x[0]} (${x[1]}에게)`, x[2]])];
+    const a = ls(FL.T), b = ls(FL.L), m = Math.max(a.length, b.length);
+    for (let i = 0; i < m; i++, r++) {
+      put(r, 0, a[i] ? a[i][0] : '', 1); put(r, 1, '', 1); put(r, 2, a[i] ? a[i][1] : '', a[i] ? 4 : 1); merges.push(`A${r}:B${r}`);
+      put(r, 3, b[i] ? b[i][0] : '', 1); put(r, 4, '', 1); put(r, 5, b[i] ? b[i][1] : '', b[i] ? 4 : 1); merges.push(`D${r}:E${r}`);
+    }
+    put(r, 0, FL.T.pay.length ? '실제로 남는 돈' : '받을 돈 합계', 7); put(r, 1, '', 7); put(r, 2, FL.net, 5); merges.push(`A${r}:B${r}`);
+    put(r, 3, FL.L.get.length ? '실제로 보낼 돈' : '보낼 돈 합계', 7); put(r, 4, '', 7); put(r, 5, FL.lNet, 5); merges.push(`D${r}:E${r}`); r += 2;
   }
   put(r, 0, '퇴실시 받을 내역 (보증금 정산)', 6); merges.push(`A${r}:C${r}`);
   put(r, 3, '퇴실시 지불해야 할 관리비 정산내역', 6); merges.push(`D${r}:F${r}`); r++;
