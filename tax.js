@@ -374,8 +374,8 @@ body.taxmode .wrap{max-width:1280px}
 .tx-form .w2{grid-column:span 2}.tx-form .w4{grid-column:1/-1}
 label.chk{display:flex!important;align-items:center;gap:6px;font-size:13px!important;color:var(--text)!important;margin-top:16px}
 label.chk input{width:auto!important;margin:0}
-.tx-form .lt{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px}
-.tx-form input,.tx-form select{height:34px;box-sizing:border-box}
+.tx-form .lt,.tx-f .lt{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px}
+.tx-form input,.tx-form select,.tx-f input,.tx-f select{height:34px;box-sizing:border-box}
 .tx-form .mv{display:block;min-height:16px;font-size:11.5px}
 .tx-chks{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 10px;margin-top:2px;background:#f7f8fa;border-radius:8px}
 .tx-chks label.chk{margin:0!important}
@@ -442,8 +442,8 @@ function houseCard(h, i) {
     ${fld('실거주 기간(년)', k + '.resYears', { ph: '5' })}
     ${fld('전용면적(㎡)', k + '.area')}
     ${fld('공시가격', k + '.pub', { t: 'money' })}
-    ${fld(`현재 조정지역 (${adjAuto(h.addr) ? '자동:예' : '자동:아니오'})`, k + '.adjNow', { t: 'sel', opts: ynOpts })}
-    ${fld(`취득 당시 조정 (${adjAuto(h.addr, h.acqDate) ? '자동:예' : '자동:아니오'})`, k + '.adjAcq', { t: 'sel', opts: ynOpts })}
+    ${fld('현재 조정지역', k + '.adjNow', { t: 'sel', opts: [['auto', `자동 (${adjAuto(h.addr) ? '예' : '아니오'})`], ['y', '예'], ['n', '아니오']] })}
+    ${fld('취득 당시 조정', k + '.adjAcq', { t: 'sel', opts: [['auto', `자동 (${adjAuto(h.addr, h.acqDate) ? '예' : '아니오'})`], ['y', '예'], ['n', '아니오']] })}
     ${tr}
     <div class="full" style="text-align:right"><button type="button" class="sm" data-act="delh" data-i="${i}">이 주택 삭제</button></div>
   </div></details>`;
