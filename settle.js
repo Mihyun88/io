@@ -163,6 +163,10 @@ body.movemode .wrap{max-width:1560px}
 .mv-sheet .meta td{border:0!important;padding:2px 0!important}
 .mv-sheet .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
 .mv-sheet .cap{font-weight:700;font-size:13px;margin:0 0 4px}
+.mv-sheet table.pair{margin:10px 0}
+.mv-sheet table.pair td.gap{border:none!important;background:none!important;padding:0}
+.mv-sheet table.pair tr.caprow td{border:none!important;background:none!important;font-weight:700;font-size:13px;padding:0 0 4px}
+.mv-sheet table.pair td,.mv-sheet table.pair th{height:30px;vertical-align:middle}
 .mv-sheet .tot td{font-weight:700;background:#fafbfc}
 .mv-sheet .big{margin:12px 0;border:2px solid #111;padding:10px 12px;font-size:15px;display:flex;justify-content:space-between;font-weight:700}
 .mv-sheet .line{margin:6px 0;font-size:13px}
@@ -304,11 +308,13 @@ function sheetHTML() {
   const L = rowsL(C), R = rowsR(C);
   const n = Math.max(L.length, R.length, 5);
   const cell = (row) => row ? `<td>${esc(row[0])}</td><td class="r">${F(row[1])}</td><td class="muted">${esc(row[2])}</td>` : '<td>&nbsp;</td><td></td><td></td>';
-  const tbl = (cap, rows, totLabel, tot) => `<div><div class="cap">${cap}</div><table>
-    <colgroup><col style="width:40%"><col style="width:27%"><col></colgroup>
-    <tr><th>내용</th><th>금액</th><th>비고</th></tr>
-    ${Array.from({ length: n }, (_, i) => `<tr>${cell(rows[i])}</tr>`).join('')}
-    <tr class="tot"><td class="c">${totLabel}</td><td class="r">${F(tot)}</td><td></td></tr></table></div>`;
+  // 양쪽을 한 표로 그려서 줄 높이가 항상 같게
+  const pair = (L, R, C) => `<table class="pair">
+    <colgroup><col style="width:19.5%"><col style="width:13%"><col style="width:15%"><col style="width:2%"><col style="width:19.5%"><col style="width:13%"><col style="width:18%"></colgroup>
+    <tr class="caprow"><td colspan="3">퇴실시 받을 내역 (보증금 정산)</td><td class="gap"></td><td colspan="3">퇴실시 지불해야 할 관리비 정산내역</td></tr>
+    <tr><th>내용</th><th>금액</th><th>비고</th><td class="gap"></td><th>내용</th><th>금액</th><th>비고</th></tr>
+    ${Array.from({ length: n }, (_, i) => `<tr>${cell(L[i])}<td class="gap"></td>${cell(R[i])}</tr>`).join('')}
+    <tr class="tot"><td class="c">합계금액</td><td class="r">${F(C.base)}</td><td></td><td class="gap"></td><td class="c">총계</td><td class="r">${F(-C.sepNet)}</td><td></td></tr></table>`;
   const sl = sepLine(C), FR = feeRows(C);
   const feeTbl = FR.length ? `<div class="cap" style="margin-top:4px">중개수수료</div><table class="fee">
     <colgroup><col style="width:27%"><col style="width:15%"><col style="width:15%"><col style="width:16%"><col></colgroup>
@@ -319,10 +325,7 @@ function sheetHTML() {
     <h1>${esc(S.title || '　　　　')} 이사정산</h1>
     <table class="meta"><tr><td>정산일 : ${korDate(S.settleDate)}</td><td style="text-align:right">퇴실일 : ${korDate(S.moveOut) || '　'}</td></tr>
     <tr><td>임대인 : ${esc(S.landlord)}</td><td style="text-align:right">임차인 : ${esc(S.tenant)}</td></tr></table>
-    <div class="two">
-      ${tbl('퇴실시 받을 내역 (보증금 정산)', L, '합계금액', C.base)}
-      ${tbl('퇴실시 지불해야 할 관리비 정산내역', R, '총계', -C.sepNet)}
-    </div>
+    ${pair(L, R, C)}
     ${feeTbl}
     <div class="big"><span>보증금 반환금액 (임대인 → 임차인)${C.feeDed ? `<small>정산 합계 ${F(C.base)} − 중개수수료 ${F(C.feeDed)}</small>` : ''}</span><span>${F(C.refund)}원</span></div>
     <div class="bank"><span class="bl">보증금 반환 계좌</span><span class="bv">${esc(bankText()) || '&nbsp;'}</span></div>
