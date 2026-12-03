@@ -956,7 +956,9 @@ async function fbList() {
   return q.docs.map(d => ({ id: d.id, ...d.data() }));
 }
 async function fbDelete(id) { await fbLogin(); await fb.db.collection('cases').doc(id).delete(); }
-const fbErr = e => /permission|insufficient/i.test(e.message) ? '저장 권한이 없습니다. 허용된 구글 계정으로 로그인했는지 확인하세요.' : e.message;
+const fbErr = e => /permission|insufficient/i.test(e.message) ? '저장 권한이 없습니다. 허용된 구글 계정으로 로그인했는지, Firestore 규칙에 이 저장소가 허용됐는지 확인하세요.' : e.message;
+// 다른 탭(이사정산)에서도 같은 로그인·DB를 쓰도록 공개
+window.GS_FB = { init: fbInit, login: fbLogin, err: fbErr, user: () => fbUser };
 
 // ================= 이벤트 =================
 function bind(root) {

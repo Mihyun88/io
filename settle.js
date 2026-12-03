@@ -1,5 +1,5 @@
 // 이사정산 탭 — 퇴실 정산서 (보증금·월세 일할·공과금) → A4 인쇄 / PDF / 엑셀
-// 개인정보(이름·계좌)는 이 PC 브라우저에만 저장 (서버 저장 안 함). 키 없음.
+// 입력은 브라우저에 자동 보관, '서버 저장' 시 Firestore 'moves'에 저장 (공용 계정만 접근). 키 없음.
 (function () {
 'use strict';
 const LS = 'gs_move';
@@ -144,6 +144,10 @@ body.movemode .wrap{max-width:1560px}
 .mv-sub{font-size:13px;font-weight:600;color:#333;margin-top:4px}
 .mv-fixed{font-size:13.5px;line-height:1.5;padding:7px 10px;background:#f1f5fc;border-radius:6px;color:#223}
 .mv-x{padding:0!important;height:38px;font-size:14px!important}
+.mv-cases{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:10px;max-height:280px;overflow:auto}
+.mv-case{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:5px 0;border-bottom:1px dashed var(--line)}
+.mv-case:last-child{border-bottom:0}
+.mv-case span{color:var(--muted);font-size:13px;white-space:nowrap}
 /* A4 정산서 */
 .mv-paper{background:#fff;border:1px solid var(--line);box-shadow:0 1px 6px rgba(0,0,0,.06)}
 .mv-sheet{width:210mm;min-height:297mm;box-sizing:border-box;padding:16mm 14mm;color:#111;font-size:12.5px}
@@ -202,12 +206,6 @@ function formHTML() {
     </div>`).join('');
   const feeTxt = feeText;
   return `
-  <div class="mv-btns">
-    <button type="button" class="primary" data-mv="print">인쇄</button>
-    <button type="button" data-mv="pdf">PDF 저장</button>
-    <button type="button" data-mv="xlsx">엑셀 저장</button>
-    <button type="button" data-mv="new">새 정산</button>
-  </div>
   <h3>기본</h3>
   <div class="mv-row">
     ${fld('지점', 'branch', { w: 'w2', opts: Object.entries(OFFICES).map(([k, o]) => [k, o.label]) })}
@@ -261,7 +259,7 @@ function formHTML() {
   </div>
   <h3>메모</h3>
   <div class="mv-row">${fld('정산서 하단에 표시', 'memo', { w: 'w4' })}</div>
-  <div class="mv-hint" style="margin-top:8px">이름·계좌는 이 PC 브라우저에만 저장되고 서버에는 올라가지 않습니다. 다 쓰면 '새 정산'으로 지우세요.</div>`;
+  <div class="mv-hint" style="margin-top:8px">입력 내용은 이 PC 브라우저에 자동 보관됩니다. '서버 저장'을 누르면 사무실 공용 계정으로 로그인해 4명이 함께 볼 수 있게 저장됩니다 (이름·계좌 포함).</div>`;
 }
 
 const rowsL = C => {
@@ -327,10 +325,52 @@ function show() {
   if (!mounted) {
     mounted = true;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    box.innerHTML = `<div class="mv-grid"><div class="mv-form" id="mvForm"></div><div class="mv-paper" id="mvPaper"></div></div>`;
+    box.innerHTML = `<div class="mv-grid"><div class="mv-form">
+      <div class="mv-btns">
+        <button type="button" class="primary" data-mv="print">인쇄</button>
+        <button type="button" data-mv="pdf">PDF 저장</button>
+        <button type="button" data-mv="xlsx">엑셀 저장</button>
+        <span style="flex:1"></span>
+        <button type="button" data-mv="srvSave">서버 저장</button>
+        <button type="button" data-mv="srvList">불러오기</button>
+        <button type="button" data-mv="new">새 정산</button>
+      </div>
+      <div id="mvSaved" class="mv-hint" style="margin:-4px 0 8px"></div>
+      <div id="mvCases"></div>
+      <div id="mvForm"></div></div><div class="mv-paper" id="mvPaper"></div></div>`;
     bind();
   }
-  renderForm(); renderSheet();
+  renderForm(); renderSheet(); savedInfo();
+}
+
+// ================= 서버 저장 (세금상담과 같은 공용 계정 로그인, Firestore 'moves') =================
+const COL = 'moves';
+const alias = () => [S.title || '제목 없음', S.tenant && `임차인 ${S.tenant}`, S.moveOut && `퇴실 ${S.moveOut}`].filter(Boolean).join(' · ');
+function savedInfo(msg) {
+  const el = $m('mvSaved'); if (!el) return;
+  el.textContent = msg || (S.id ? `서버에 저장된 정산을 수정 중 (${office().label})` : '아직 서버에 저장 안 됨');
+}
+async function srvSave(btn) {
+  if (!window.GS_FB) throw new Error('서버 저장 기능을 불러오지 못했습니다');
+  if (!S.title) { alert('물건(제목)을 먼저 넣어주세요. 불러오기 목록에서 이 이름으로 찾습니다.'); return false; }
+  const u = await GS_FB.login();
+  const fbase = window.firebase;
+  const doc = { alias: alias(), branch: S.branch, settleDate: S.settleDate || '', data: JSON.stringify(S), updatedAt: fbase.firestore.FieldValue.serverTimestamp(), by: u.email };
+  const db = fbase.firestore();
+  if (S.id) await db.collection(COL).doc(S.id).set(doc);
+  else { const r = await db.collection(COL).add(doc); S.id = r.id; }
+  save(); savedInfo();
+  return true;
+}
+async function srvList() {
+  await GS_FB.login();
+  const q = await window.firebase.firestore().collection(COL).orderBy('updatedAt', 'desc').limit(100).get();
+  return q.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+function caseRow(c) {
+  const d = c.updatedAt ? new Date(c.updatedAt.seconds * 1000).toLocaleDateString('ko-KR') : '';
+  const br = (OFFICES[c.branch] || {}).label || '';
+  return `<div class="mv-case"><a href="#" data-mv="open" data-id="${esc(c.id)}">${esc(c.alias)}</a><span>${esc(br)} · ${esc(d)} <a href="#" data-mv="del" data-id="${esc(c.id)}">삭제</a></span></div>`;
 }
 
 const fname = () => `이사정산_${(S.title || '정산서').replace(/[\\/:*?"<>|\s]+/g, '_')}_${S.settleDate || today()}`;
@@ -351,14 +391,51 @@ function bind() {
     const k = e.target.getAttribute('data-k');
     if (k && e.target.classList.contains('num') && e.target.value) { const v = N(e.target.value); e.target.value = v ? v.toLocaleString('ko-KR') : ''; setK(k, e.target.value); save(); renderSheet(); }
   });
-  box.addEventListener('click', e => {
+  box.addEventListener('click', async e => {
     const b = e.target.closest('[data-mv]'); if (!b) return;
     const a = b.dataset.mv;
+    if (b.tagName === 'A') e.preventDefault();
+    const errMsg = err => (window.GS_FB ? GS_FB.err(err) : err.message);
+    if (a === 'srvSave') {
+      const t = b.textContent; b.disabled = true; b.textContent = '저장 중…';
+      try { if (await srvSave(b)) b.textContent = '저장됨'; } catch (err) { alert('저장 실패: ' + errMsg(err)); }
+      setTimeout(() => { b.textContent = t; b.disabled = false; }, 1500);
+      return;
+    }
+    if (a === 'srvList') {
+      const el = $m('mvCases');
+      if (el.innerHTML) { el.innerHTML = ''; return; } // 다시 누르면 접기
+      el.innerHTML = '<div class="mv-hint">불러오는 중…</div>';
+      try {
+        const list = await srvList();
+        el._list = list;
+        el.innerHTML = `<div class="mv-cases">${list.length ? list.map(caseRow).join('') : '<div class="mv-hint">저장된 정산이 없습니다.</div>'}</div>`;
+      } catch (err) { el.innerHTML = `<div class="mv-hint" style="color:#b42318">${esc(errMsg(err))}</div>`; }
+      return;
+    }
+    if (a === 'open' || a === 'del') {
+      const el = $m('mvCases'), c = (el._list || []).find(x => x.id === b.dataset.id);
+      if (!c) return;
+      if (a === 'open') {
+        if (!confirm(`'${c.alias}' 정산을 불러올까요? 지금 화면의 입력은 바뀝니다.`)) return;
+        try { S = Object.assign(blank(), JSON.parse(c.data)); S.fee = Object.assign(blank().fee, S.fee || {}); S.id = c.id; } catch (err) { alert('불러오기 실패'); return; }
+        save(); el.innerHTML = ''; renderForm(); renderSheet(); savedInfo();
+      } else {
+        if (!confirm(`'${c.alias}' 정산을 서버에서 삭제할까요? 되돌릴 수 없습니다.`)) return;
+        try {
+          await window.firebase.firestore().collection(COL).doc(c.id).delete();
+          if (S.id === c.id) { delete S.id; save(); savedInfo(); }
+          el._list = el._list.filter(x => x.id !== c.id);
+          el.innerHTML = `<div class="mv-cases">${el._list.length ? el._list.map(caseRow).join('') : '<div class="mv-hint">저장된 정산이 없습니다.</div>'}</div>`;
+        } catch (err) { alert('삭제 실패: ' + errMsg(err)); }
+      }
+      return;
+    }
     if (a === 'print' || a === 'pdf') {
       if (a === 'pdf') alert("인쇄 창이 열리면 '대상(프린터)'을 'PDF로 저장'으로 바꾼 뒤 저장을 누르세요.\n파일 이름은 자동으로 채워집니다.");
       doPrint();
     } else if (a === 'xlsx') exportXlsx();
-    else if (a === 'new') { if (confirm('입력한 정산 내용을 모두 지울까요?')) { S = blank(); save(); renderForm(); renderSheet(); } }
+    else if (a === 'new') { if (confirm('화면의 입력을 지우고 새 정산을 시작할까요? (서버에 저장한 건 남아 있습니다)')) { S = blank(); save(); renderForm(); renderSheet(); savedInfo(); } }
     else if (a === 'addItem') { S.items.push({ name: '', amt: '', dir: '-', how: 'dep', note: '' }); save(); renderForm(); }
     else if (a === 'delItem') { S.items.splice(+b.dataset.i, 1); save(); renderForm(); renderSheet(); }
     else if (a === 'presetItems') { if (confirm('공과금 항목을 기본 5개로 되돌릴까요? (입력한 항목은 지워집니다)')) { S.items = presetItems(); save(); renderForm(); renderSheet(); } }
