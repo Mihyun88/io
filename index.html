@@ -225,8 +225,9 @@ async function getBuilding(B, dong, ho) {
   let title = (dong && titles.find(t => normDong(t.dongNm) === dong))
     || titles.find(t => String(t.mainAtchGbCd) === '0') || titles[0] || {};
   let expos = [];
-  if (ho) {
-    const eu = `${BR}/getBrExposPubuseAreaInfo?serviceKey=${key}&${B}&hoNm=${enc(ho)}`;
+  // 대장의 호 표기가 "1009" / "1009호" 로 갈려서 (오피스텔은 주로 "호" 붙음) 둘 다 시도
+  for (const hn of ho ? [ho, ho + '호'] : []) {
+    const eu = `${BR}/getBrExposPubuseAreaInfo?serviceKey=${key}&${B}&hoNm=${enc(hn)}`;
     if (dong) {
       // 대장의 동 표기가 "105동" / "105" 로 갈려서 둘 다 시도
       for (const dn of [dong + '동', dong]) {
@@ -236,6 +237,7 @@ async function getBuilding(B, dong, ho) {
     } else {
       expos = await allItems(eu);
     }
+    if (expos.length) break;
   }
   return { title, recap, expos, basis };
 }
