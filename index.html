@@ -460,6 +460,25 @@ function render(R) {
     if (+src2.bcRat || +src2.vlRat) row('건폐율·용적률 (실제)', `${pct(src2.bcRat) || '-'} / ${pct(src2.vlRat) || '-'}`, '건축물대장 기재 값 (지금 건물)');
   };
 
+  // 투기과열지구·조정대상지역·투기지역: 서울은 taxrules.js의 규제지역 표로 자동 표시
+  const regRows = () => {
+    const RG = window.GS_TAX_RULES?.규제지역;
+    const sgg = String(R.pnu || '').slice(0, 5);
+    if (!RG || !sgg.startsWith('11')) {
+      noteRow('투기지역·투기과열지구 여부는 이 자료에 없습니다. 국토교통부 고시로 확인하세요.');
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const chk = today > RG.재검토일
+      ? `<b style="color:#c62828">⚠ 지정기간(${RG.재검토일}) 지남 — 연장 여부를 국토교통부 고시로 다시 확인하세요</b>`
+      : RG.메모;
+    row('투기과열지구', '해당', `서울 전역 (${RG.서울시작.replace(/-/g, '.')}~) · ${chk}`);
+    row('조정대상지역', '해당', `서울 전역 (${RG.서울시작.replace(/-/g, '.')}~)`);
+    const house = RG.주택투기지역.includes(sgg);
+    row('주택투기지역', house ? '해당' : '해당없음', '서울은 강남·서초·송파·용산만 지정');
+    row('토지투기지역', RG.토지투기지역.includes(sgg) ? '해당' : '해당없음', RG.토지투기지역.length ? '' : '현재 지정 지역 없음');
+  };
+
   sec('③ 토지이용계획');
   if (L.landUse.length) {
     // 포함이 아닌 저촉·접합은 이름 뒤에 표시
@@ -486,13 +505,14 @@ function render(R) {
     row('허가·신고 구역', permit.length ? '토지거래허가구역' : '해당없음', permit.length ? '' : none);
     row('지구단위계획구역', plan.length ? '지구단위계획구역' : '해당없음', plan.length ? '' : none);
     row('그 밖의 이용제한', etc.join(', ') || '해당없음');
-    noteRow('투기지역·투기과열지구 여부는 이 자료에 없습니다. 국토교통부 고시로 확인하세요.');
+    regRows();
   } else if (basis) {
     const note = `건축물대장 기재 값 (토지이용계획 조회 실패, ${link('https://www.eum.go.kr/', '토지이음')}에서 대조)`;
     row('용도지역', basis.jiyukCdNm || '', note);
     row('용도지구', basis.jiguCdNm || '해당없음', note);
     row('용도구역', basis.guyukCdNm || '해당없음', note);
     ratioRows(basis.jiyukCdNm, false);
+    regRows();
   } else {
     row('용도지역·지구·구역', '', `조회하지 못했습니다. ${link('https://www.eum.go.kr/', '토지이음')}에서 확인`);
   }
@@ -561,7 +581,7 @@ $('f').addEventListener('submit', async e => {
 loadKeys();
 </script>
 <script src="firebase-config.js?v=2"></script>
-<script src="taxrules.js?v=1"></script>
+<script src="taxrules.js?v=2"></script>
 <script src="tax.js?v=8"></script>
 <script src="settle.js?v=12"></script>
 </body>
