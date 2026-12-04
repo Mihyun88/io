@@ -36,6 +36,12 @@ td button{margin-left:8px;font-size:12px;padding:2px 8px}
 .note{color:var(--muted);font-size:12px;margin-top:3px}
 .warn{background:var(--warn-bg);border:1px solid var(--warn-line);padding:9px 12px;border-radius:8px;font-size:13px;margin:10px 0}
 a{color:var(--accent)}
+.docs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.docs-l{font-size:13px;font-weight:700;margin-right:4px}
+.docs a{display:inline-flex;flex-direction:column;align-items:center;padding:6px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-bg);color:var(--accent);font-size:14px;font-weight:600;text-decoration:none;line-height:1.2}
+.docs a small{font-size:11px;font-weight:400;color:var(--muted)}
+.docs a:hover{background:var(--accent);color:#fff}.docs a:hover small{color:#e8eefc}
+.docs a.sub2{border-color:var(--line);background:#fff;color:var(--text)}
 @media (max-width:640px){
   form.search{grid-template-columns:1fr 1fr}
   form.search #addr{grid-column:1/-1}
@@ -67,6 +73,15 @@ a{color:var(--accent)}
       <input id="ho" placeholder="호">
       <button class="primary" type="submit">조회</button>
     </form>
+    <div class="docs">
+      <span class="docs-l">공적장부 발급</span>
+      <a href="https://www.iros.go.kr/" target="_blank" rel="noopener" data-doc>등기사항증명서<small>인터넷등기소</small></a>
+      <a href="https://www.gov.kr/mw/AA020InfoCappView.do?CappBizCD=15000000098" target="_blank" rel="noopener" data-doc>건축물대장<small>정부24</small></a>
+      <a href="https://www.gov.kr/mw/AA020InfoCappView.do?CappBizCD=15000000013" target="_blank" rel="noopener" data-doc>토지이용계획확인서<small>정부24</small></a>
+      <a href="https://www.gov.kr/mw/AA020InfoCappView.do?CappBizCD=13100000026" target="_blank" rel="noopener" data-doc>토지대장<small>정부24</small></a>
+      <a href="https://www.eum.go.kr/" target="_blank" rel="noopener" data-doc class="sub2">토지이음<small>무료 열람</small></a>
+    </div>
+    <div class="note" id="docMsg">버튼을 누르면 위에 넣은 주소가 복사돼요. 열린 사이트 검색창에 붙여넣기(Ctrl+V) 하세요.</div>
   </div>
 
   <div id="status"></div>
@@ -92,7 +107,13 @@ function loadKeys() {
   $('kData').value = s.data; $('kVw').value = s.vw; $('kKakao').value = s.kakao;
   if (!KEYS.data || !KEYS.vw) $('keys').hidden = false;
 }
-$('btnKeys').onclick = () => { $('keys').hidden = !$('keys').hidden; };
+// 공적장부 바로가기: 누르면 입력한 주소(+동·호)를 복사해 둔다
+document.querySelectorAll('[data-doc]').forEach(a => a.addEventListener('click', () => {
+  const t = [$('addr').value.trim(), $('dong').value.trim() && $('dong').value.trim().replace(/동$/, '') + '동', $('ho').value.trim() && $('ho').value.trim().replace(/호$/, '') + '호'].filter(Boolean).join(' ');
+  if (!t) return;
+  navigator.clipboard?.writeText(t).then(() => { $('docMsg').textContent = `"${t}" 복사됨 — 열린 사이트 검색창에 Ctrl+V 하세요.`; }).catch(() => {});
+}));
+$('btnKeys').onclick =() => { $('keys').hidden = !$('keys').hidden; };
 $('saveKeys').onclick = () => {
   store.set('gs_data', $('kData').value.trim());
   store.set('gs_vw', $('kVw').value.trim());
