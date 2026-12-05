@@ -356,8 +356,9 @@ function setK(k, v) {
 // ================= 화면 =================
 const CSS = `
 body.taxmode .wrap{max-width:1280px}
-.tabs{display:flex;gap:6px;margin-bottom:12px}
-.tabs button{border-radius:8px 8px 0 0;border-bottom:none}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tabs button{border-radius:8px 8px 0 0;border-bottom:none;white-space:nowrap}
+header button{white-space:nowrap}
 .tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
 .tx-grid{display:grid;grid-template-columns:330px minmax(0,1fr) 250px;gap:14px;align-items:start}
 .tx-col{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}

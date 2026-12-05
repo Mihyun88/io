@@ -436,8 +436,7 @@ const CSS = `
 .ls-grid input.ai{background:#fffbe6;border-color:#f0c48a}
 .ls-grid .hint{font-size:11px;color:var(--muted)}
 .ls-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.ls-top .grow{flex:1}
-.ls-drop{border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;color:var(--muted);font-size:14px;cursor:pointer}
+.ls-top .grow{flex:1 1 220px;min-width:0}.ls-drop{border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;color:var(--muted);font-size:14px;cursor:pointer}
 .ls-drop.on{border-color:var(--accent);background:var(--accent-bg)}
 .ls-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .ls-thumbs img{height:90px;border:1px solid var(--line);border-radius:6px}
