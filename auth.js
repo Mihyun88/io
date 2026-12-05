@@ -38,8 +38,15 @@ const msgOf = e => MSG[e && e.code] || ('로그인 실패 (' + ((e && e.code) ||
 
 function busy(form, on) { form.querySelector('button').disabled = on; }
 
+// 이메일 저장 (비밀번호는 저장하지 않음)
+const EMAIL_KEY = 'gs_login_email';
+const saved = localStorage.getItem(EMAIL_KEY);
+if (saved) { $('gEmail').value = saved; $('gRemember').checked = true; }
+
 $('gStep1').addEventListener('submit', async ev => {
   ev.preventDefault(); err(); busy(ev.target, true);
+  if ($('gRemember').checked) localStorage.setItem(EMAIL_KEY, $('gEmail').value.trim());
+  else localStorage.removeItem(EMAIL_KEY);
   try {
     await signInWithEmailAndPassword(auth, $('gEmail').value.trim(), $('gPw').value);
   } catch (e) {
@@ -74,5 +81,7 @@ onAuthStateChanged(auth, user => {
   else {
     clearTimeout(idleT); resolver = null;
     $('gStep1').hidden = false; $('gStep2').hidden = true;
+    if (!$('gRemember').checked) $('gEmail').value = '';
+    setTimeout(() => ($('gEmail').value ? $('gPw') : $('gEmail')).focus(), 0);
   }
 });
