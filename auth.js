@@ -69,15 +69,23 @@ $('gStep2').addEventListener('submit', async ev => {
 
 $('btnLogout').addEventListener('click', () => signOut(auth));
 
-// 2시간 동안 아무 조작이 없으면 자동 로그아웃 (허브와 동일)
-const IDLE_MS = 2 * 60 * 60 * 1000;
-let idleT = null;
-const resetIdle = () => { clearTimeout(idleT); if (auth.currentUser) idleT = setTimeout(() => signOut(auth), IDLE_MS); };
+// 1시간 동안 아무 조작이 없으면 자동 로그아웃
+const IDLE_MS = 60 * 60 * 1000;
+// PC 절전·백그라운드 탭에서는 타이머가 늦게 돌 수 있어 마지막 활동 시각으로도 확인한다
+let idleT = null, lastAct = Date.now();
+const checkIdle = () => { if (auth.currentUser && Date.now() - lastAct >= IDLE_MS) signOut(auth); };
+const resetIdle = () => {
+  if (auth.currentUser && Date.now() - lastAct >= IDLE_MS) { signOut(auth); return; }
+  lastAct = Date.now(); clearTimeout(idleT);
+  if (auth.currentUser) idleT = setTimeout(() => signOut(auth), IDLE_MS);
+};
 ['click', 'keydown', 'mousemove', 'touchstart', 'scroll'].forEach(t => addEventListener(t, resetIdle, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkIdle(); });
+setInterval(checkIdle, 60 * 1000);
 
 onAuthStateChanged(auth, user => {
   document.body.classList.toggle('authed', !!user);
-  if (user) { resetIdle(); }
+  if (user) { lastAct = Date.now(); resetIdle(); }
   else {
     clearTimeout(idleT); resolver = null;
     $('gStep1').hidden = false; $('gStep2').hidden = true;
