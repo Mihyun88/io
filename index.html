@@ -573,7 +573,7 @@ function render(R) {
         <input id="ofArea" inputmode="decimal" value="${offiArea ? Math.round(offiArea * 1000) / 1000 : ''}" placeholder="건물면적" style="width:110px">㎡ ×
         <input id="ofUnit" inputmode="numeric" placeholder="㎡당 기준시가" style="width:140px">원 =
         <span class="v" id="ofOut"></span><button type="button" id="ofCopy" data-v="" hidden>복사</button></div>
-      <div class="note">단가는 ${link('https://hometax.go.kr/', '홈택스')} → 조회/발급 → 기준시가 조회 → 상업용 건물/오피스텔에서 확인해 넣으세요.
+      <div class="note"><b>${link('https://hometax.go.kr/websquare/websquare.html?w2xPath=/ui/pp/index_pp.xml&amp;tmIdx=40&amp;tm2lIdx=4030020000&amp;tm3lIdx=4030020300', '▶ 홈택스 오피스텔 기준시가 바로가기')}</b><br>단가는 홈택스 → 조회/발급 → 기준시가 조회 → 상업용 건물/오피스텔에서 확인해 넣으세요.
       면적은 건축물대장 전용 ${jeonArea || '?'} + 공용 ${gongArea || '?'}㎡로 자동 입력했어요. 홈택스 '건물면적'과 다르면 그 숫자로 고쳐 주세요.</div></td></tr>`;
   } else if (R.ho) {
     row('공동주택가격(원)', fmt(apt?.pblntfPc), apt ? `${apt.stdrYear}년 기준` : `${priceLink}에서 확인`);
