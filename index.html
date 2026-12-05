@@ -572,12 +572,58 @@ function render(R) {
   }
   end();
 
+  // ⑨ 취득세율 (매매) — 오피스텔·비주거는 4.6%, 주택은 주택 수·가격·면적별
+  const useAll = String(unitUse || t.etcPurps || t.mainPurpsCdNm || '');
+  const isHouse = !isOffi && /주택|아파트|다세대|연립|다가구|단독/.test(useAll);
+  sec('⑨ 취득세율 (매매할 때)');
+  if (!isHouse) {
+    row('취득세', '4', isOffi ? '오피스텔은 주택 수·면적과 관계없이 같아요' : '주택이 아닌 건물(상가·사무실 등) 기준');
+    row('농어촌특별세', '0.2');
+    row('지방교육세', '0.4');
+    row('합계', '4.6%', '취득세 4% + 농특세 0.2% + 지방교육세 0.4%');
+    noteRow('확인설명서 ⑦ 취득세 칸에 4 / 0.2 / 0.4 를 넣으면 돼요. (오피스텔을 주거용으로 쓰면 다른 주택을 살 때 주택 수에는 들어가요)');
+  } else {
+    const adj = String(R.pnu || '').startsWith('11');
+    const big = +jeonArea > 85;
+    window._acqCtx = { adj, big };
+    const pc = x => `${Math.round(x * 10000) / 100}%`;
+    const tot = (r, e, ru) => `취득세 ${pc(r)} · 지방교육세 ${pc(e)} · 농특세 ${ru ? pc(ru) : '없음'} → <b>합계 ${pc(r + e + ru)}</b>`;
+    const ru1 = big ? .002 : 0;
+    const info = (label, html) => { h += `<tr><th>${esc(label)}</th><td style="line-height:1.6">${html}</td></tr>`; };
+    noteRow(`${adj ? '<b>조정대상지역</b>(서울 전역)' : '<b>비조정지역</b>으로 계산 (조정대상지역이면 다주택 세율이 달라요)'} · 전용 ${jeonArea || '?'}㎡ ${big ? '→ 85㎡ 초과, 농특세 있음' : '→ 85㎡ 이하, 농특세 없음'}`);
+    const one = `6억 이하: ${tot(.01, .001, ru1)}<br>6억~9억: 취득세 (가격÷1억×2/3 − 3)% (1.01~2.99%) · 지방교육세는 그 1/10${big ? ' · 농특세 0.2%' : ''}<br>9억 초과: ${tot(.03, .003, ru1)}`;
+    info('1주택', one + (adj ? '<br>일시적 2주택(종전 집 처분 예정)도 1주택 세율' : ''));
+    if (adj) {
+      info('2주택', tot(.08, .004, big ? .006 : 0) + '<br>일시적 2주택이면 1주택 세율');
+      info('3주택 이상', tot(.12, .004, big ? .01 : 0));
+    } else {
+      info('2주택', '1주택과 같은 세율 (비조정지역)');
+      info('3주택', tot(.08, .004, big ? .006 : 0));
+      info('4주택 이상', tot(.12, .004, big ? .01 : 0));
+    }
+    h += `<tr><th>거래예정금액으로 계산</th><td><input id="acqPrice" inputmode="numeric" placeholder="예: 750,000,000" style="max-width:200px"> 원<div class="note" id="acqOut">금액을 넣으면 1주택 세율(6억~9억 구간 포함)을 계산해요</div></td></tr>`;
+    noteRow('취득 후 주택 수 기준이에요(이번에 사는 집 포함). 생애최초 감면·분양권·입주권·주거용 오피스텔 포함 여부는 따로 확인하세요.');
+  }
+  end();
+
   const now = new Date();
   const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   $('out').innerHTML = `<div class="card"><p class="title">${esc(disp)}</p><div class="sub">조회일 ${stamp} · 지번코드 ${R.pnu} · 출처: 국토교통부 건축물대장, 브이월드${KEYS.kakao ? ', 카카오' : ''}</div></div>`
     + h + '<p class="note">공적자료 자동조회 결과입니다. 확인설명서 작성 전 원본 공부와 대조하세요.</p>';
 }
 function roadAddr(R) { return R.roadAddr ? `도로명: ${esc(R.roadAddr)}` : ''; }
+
+// 거래예정금액 → 1주택 취득세율
+$('out').addEventListener('input', e => {
+  if (e.target.id !== 'acqPrice') return;
+  const n = +String(e.target.value).replace(/[^\d]/g, ''), o = $('acqOut'), c = window._acqCtx || {};
+  if (!n) { o.textContent = '금액을 넣으면 1주택 세율(6억~9억 구간 포함)을 계산해요'; return; }
+  const r = n <= 6e8 ? .01 : n <= 9e8 ? Math.round((n / 1e8 * 2 / 3 - 3) * 100) / 10000 : .03;
+  const ed = r / 10, ru = c.big ? .002 : 0, all = r + ed + ru;
+  const pc = x => `${Math.round(x * 100000) / 1000}%`, w = x => Math.round(x).toLocaleString('ko-KR');
+  o.innerHTML = `1주택 기준: 취득세 <b>${pc(r)}</b> · 지방교육세 <b>${pc(ed)}</b> · 농특세 <b>${ru ? pc(ru) : '없음'}</b> → 합계 <b>${pc(all)}</b> ≈ <b>${w(n * all)}원</b>`
+    + (c.adj ? `<br>조정지역 2주택(8%): 약 ${w(n * (.084 + (c.big ? .006 : 0)))}원 · 3주택 이상(12%): 약 ${w(n * (.124 + (c.big ? .01 : 0)))}원` : '');
+});
 
 // 복사 버튼
 $('out').addEventListener('click', e => {
