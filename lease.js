@@ -73,6 +73,11 @@ const OFFICE = [
   ['dgName', '위임받는 사람 이름'], ['dgBirth', '위임받는 사람 생년월일'], ['dgRel', '위임하는 사람과의 관계'],
   ['dgTel', '위임받는 사람 전화'], ['dgAddr', '위임받는 사람 주소', 1]
 ];
+// 사무소 기본값 (화면에서 고쳐 저장하면 그 값이 우선)
+const OFFICE_DEFAULT = {
+  ofName: '신촌자이엘라부동산공인중개사사무소', ofCeo: '신수경', ofTel: '010-5788-4080',
+  dgName: '신수경', dgBirth: '1985.10.27', dgRel: '공인중개사(신고 대행)', dgTel: '010-5788-4080'
+};
 const DOCS = [
   ['consent', '행정정보 공동이용 사전동의서', '항상'],
   ['nogo', '보증 미가입 동의서 (우선변제금 이하)', '항상'],
@@ -515,7 +520,10 @@ function build(box) {
   </div>
   <div class="ls-pages" id="lsPages"></div>`;
 
-  try { office = JSON.parse(ls.get(OFFICE_KEY) || '{}'); } catch (e) { office = {}; }
+  let saved = {};
+  try { saved = JSON.parse(ls.get(OFFICE_KEY) || '{}'); } catch (e) {}
+  office = { ...OFFICE_DEFAULT };
+  for (const [k, val] of Object.entries(saved)) if (val) office[k] = val; // 저장한 값이 있으면 그걸 우선
   box.querySelectorAll('[data-o]').forEach(i => { i.value = office[i.dataset.o] || ''; });
   box.querySelectorAll('[data-doc]').forEach(c => { c.checked = !!pick[c.dataset.doc]; });
   $('lsKey').value = ls.get(AI_KEY);
