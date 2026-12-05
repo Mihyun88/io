@@ -124,7 +124,11 @@ setInterval(checkIdle, 60 * 1000);
 
 onAuthStateChanged(auth, user => {
   document.body.classList.toggle('authed', !!user);
-  if (user) { lastAct = Date.now(); resetIdle(); }
+  if (user) {
+    lastAct = Date.now(); resetIdle();
+    // 로그인할 때마다 24시간 지난 임시 보관 내용을 서버에서 지움 (TTL 대신)
+    window.GS_TMP.list().catch(() => {});
+  }
   else {
     clearTimeout(idleT); resolver = null;
     $('gStep1').hidden = false; $('gStep2').hidden = true;
