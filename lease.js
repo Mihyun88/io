@@ -529,7 +529,11 @@ function build(box) {
         <div class="note">발급: console.anthropic.com → API Keys. 결제 한도(Limits)를 낮게 걸어두면 안심이에요. 계약서 1건에 보통 수십 원 정도 들어요.</div>
         <button class="primary" type="button" id="lsKeySave" style="margin-top:8px">저장</button> <span class="note" id="lsKeyMsg"></span>
       </div>
-      <div class="ls-drop" id="lsDrop" style="margin-top:10px">계약서 사진(앞장·뒷장)을 여기로 끌어오거나 눌러서 고르세요<br><small>휴대폰에서는 바로 촬영도 돼요</small>
+      <div class="ls-top" style="margin-top:10px"><button type="button" class="primary" id="lsCamBtn">📷 사진 촬영</button>
+        <button type="button" id="lsPickBtn">🖼 사진첩·파일에서 고르기</button>
+        <span class="note grow">앞장·뒷장을 한 장씩 찍으면 돼요 (최대 6장)</span></div>
+      <input type="file" id="lsCam" accept="image/*" capture="environment" hidden>
+      <div class="ls-drop" id="lsDrop" style="margin-top:8px">PC에서는 계약서 사진을 여기로 끌어와도 돼요
         <input type="file" id="lsFile" accept="image/*" multiple hidden></div>
       <div class="ls-thumbs" id="lsThumbs"></div>
       <div class="ls-top" style="margin-top:10px"><button class="primary" type="button" id="lsRead" disabled>AI로 읽기</button>
@@ -583,6 +587,10 @@ function build(box) {
   const drop = $('lsDrop');
   drop.onclick = () => $('lsFile').click();
   $('lsFile').onchange = e => addFiles(e.target.files);
+  // 안드로이드는 '여러 장 선택'이 켜진 입력창에서 카메라 메뉴를 숨겨서, 촬영은 따로 둔다
+  $('lsCamBtn').onclick = () => $('lsCam').click();
+  $('lsPickBtn').onclick = () => $('lsFile').click();
+  $('lsCam').onchange = async e => { await addFiles(e.target.files); e.target.value = ''; };
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
   drop.ondragleave = () => drop.classList.remove('on');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); addFiles(e.dataTransfer.files); };
