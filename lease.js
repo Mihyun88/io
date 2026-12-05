@@ -64,7 +64,7 @@ const GROUPS = [
     ['mDate', '근저당 설정 접수일 (가장 오래된 것)', 'd', { note: '없으면 비워두세요' }],
     ['mAmount', '담보권 설정금액(원) — 채권최고액 합계', 'm'],
     ['hPrice', '주택가격(원)', 'm', { note: '공시가격 등 보증 산정 기준가' }],
-    ['region', '우선변제금 지역구분', 's', [['', '자동'], ['seoul', '서울특별시'], ['over', '수도권 과밀억제권역'], ['metro', '광역시 등'], ['other', '그 밖의 지역']]]
+    ['region', '우선변제금 지역구분', 's', [['', '서울특별시 (기본)'], ['auto', '주소로 자동 판단'], ['over', '수도권 과밀억제권역'], ['metro', '광역시 등'], ['other', '그 밖의 지역']]]
   ]]
 ];
 const OFFICE = [
@@ -138,7 +138,8 @@ function regionAuto(addr, date) {
 function today() { const t = new Date(); return new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); }
 function prio() {
   const base = V.mDate || today();
-  const reg = V.region || regionAuto(V.pAddr, base);
+  // 기본은 항상 서울. '주소로 자동 판단'을 고를 때만 주소로 구분
+  const reg = V.region === 'auto' ? regionAuto(V.pAddr, base) : (V.region || 'seoul');
   const row = [...PRIO].reverse().find(([s]) => base >= s) || PRIO[0];
   const city = (String(V.pAddr || '').match(/(\S+?(?:시|군))(?=\s|$)/) || [])[1] || '';
   const name = reg === 'seoul' ? '서울특별시' : `${REGION_NAME[reg]}${city ? ` (${city})` : ''}`;
