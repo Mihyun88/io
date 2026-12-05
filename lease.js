@@ -63,7 +63,9 @@ const GROUPS = [
   ['보증 관련 (근저당 · 주택가격)', [
     ['mDate', '근저당 설정 접수일 (가장 오래된 것)', 'd', { note: '없으면 비워두세요' }],
     ['mAmount', '담보권 설정금액(원) — 채권최고액 합계', 'm'],
-    ['hPrice', '주택가격(원)', 'm', { note: '공시가격 등 보증 산정 기준가' }],
+    ['hArea', '기준시가 면적(㎡)', 't', { ph: '예: 45.12', note: '기준시가에 적힌 면적' }],
+    ['hUnit', '㎡당 기준시가(원)', 'm'],
+    ['hPrice', '주택가격(원)', 'm', { note: '면적 × ㎡당 기준시가 × 120%로 자동 계산 (직접 고쳐도 돼요)' }],
     ['region', '우선변제금 지역구분', 's', [['', '서울특별시 (기본)'], ['auto', '주소로 자동 판단'], ['over', '수도권 과밀억제권역'], ['metro', '광역시 등'], ['other', '그 밖의 지역']]]
   ]]
 ];
@@ -144,6 +146,11 @@ function prio() {
   const city = (String(V.pAddr || '').match(/(\S+?(?:시|군))(?=\s|$)/) || [])[1] || '';
   const name = reg === 'seoul' ? '서울특별시' : `${REGION_NAME[reg]}${city ? ` (${city})` : ''}`;
   return { reg, name, amount: row[1][reg] * 1e4, since: row[0] };
+}
+// 주택가격 = 기준시가 면적 × ㎡당 기준시가 × 120%
+function autoPrice() {
+  const a = parseFloat(String(V.hArea || '').replace(/[^\d.]/g, '')), u = M(V.hUnit);
+  return a > 0 && u > 0 ? Math.floor(a * u * 1.2) : 0;
 }
 function partial() {
   const a = M(V.mAmount), b = M(V.deposit), c = Math.floor(M(V.hPrice) * 0.6);
@@ -270,12 +277,14 @@ function pgPartial() {
 }
 
 function pg21() {
-  const corp = V.lrType === '법인', first = V.kind !== '갱신';
+  // 기본은 변경신고 · 구분 '변경 후' · 묵시적 갱신 X (출력할 서류에서 바꿀 수 있음)
+  const corp = V.lrType === '법인', first = V.r21Type === '최초';
+  const imp = esc(V.r21Implied == null ? 'X' : V.r21Implied);
   const blank = `<tr><td rowspan="2"></td><td rowspan="2"></td><td>[&nbsp;&nbsp;] 최초<br>[&nbsp;&nbsp;] 변경 전</td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td>변경 후</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
   const ho = [V.pDong && String(V.pDong).replace(/동$/, '') + '동', V.pHo && String(V.pHo).replace(/호$/, '') + '호'].filter(Boolean).join(' ') || (V.pFloor ? V.pFloor + '층' : '');
   const main = first
-    ? `<tr><td rowspan="2" class="l">${esc([V.pAddr, V.pBld].filter(Boolean).join(' '))}</td><td rowspan="2">${esc(ho)}</td><td>[√] 최초<br>[&nbsp;&nbsp;] 변경 전</td><td>${won(V.loan)}</td><td>${esc(DS(V.cStart))}</td><td>${esc(DS(V.cEnd))}</td><td>${won(V.deposit)}</td><td>${won(V.rent) || (V.deposit ? '0' : '')}</td><td></td></tr><tr><td>변경 후</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`
-    : `<tr><td rowspan="2" class="l">${esc([V.pAddr, V.pBld].filter(Boolean).join(' '))}</td><td rowspan="2">${esc(ho)}</td><td>[&nbsp;&nbsp;] 최초<br>[√] 변경 전</td><td>${won(V.loan)}</td><td></td><td></td><td>${won(V.prevDeposit)}</td><td>${won(V.prevRent)}</td><td></td></tr><tr><td>변경 후</td><td>${won(V.loan)}</td><td>${esc(DS(V.cStart))}</td><td>${esc(DS(V.cEnd))}</td><td>${won(V.deposit)}</td><td>${won(V.rent) || (V.deposit ? '0' : '')}</td><td></td></tr>`;
+    ? `<tr><td rowspan="2" class="l">${esc([V.pAddr, V.pBld].filter(Boolean).join(' '))}</td><td rowspan="2">${esc(ho)}</td><td>[√] 최초<br>[&nbsp;&nbsp;] 변경 전</td><td>${won(V.loan)}</td><td>${esc(DS(V.cStart))}</td><td>${esc(DS(V.cEnd))}</td><td>${won(V.deposit)}</td><td>${won(V.rent) || (V.deposit ? '0' : '')}</td><td>${imp}</td></tr><tr><td>변경 후</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`
+    : `<tr><td rowspan="2" class="l">${esc([V.pAddr, V.pBld].filter(Boolean).join(' '))}</td><td rowspan="2">${esc(ho)}</td><td>[&nbsp;&nbsp;] 최초<br>[&nbsp;&nbsp;] 변경 전</td><td>${V.prevDeposit || V.prevRent ? won(V.loan) : ''}</td><td></td><td></td><td>${won(V.prevDeposit)}</td><td>${won(V.prevRent)}</td><td></td></tr><tr><td>[√] 변경 후</td><td>${won(V.loan)}</td><td>${esc(DS(V.cStart))}</td><td>${esc(DS(V.cEnd))}</td><td>${won(V.deposit)}</td><td>${won(V.rent) || (V.deposit ? '0' : '')}</td><td>${imp}</td></tr>`;
   return `<div class="pg"><div class="pg-hd">■ 민간임대주택에 관한 특별법 시행규칙 [별지 제21호서식] &lt;개정 2020. 12. 10.&gt;</div>
     <div class="pg-t t21">임대차계약 <span class="stk">${ck(first)} 신고서(신고증명서)<br>${ck(!first)} 변경신고서(변경신고증명서)</span></div>
     <div class="sm">※어두운 난(<span class="shade">&nbsp;&nbsp;&nbsp;&nbsp;</span>)은 신고인이 작성하지 않으며, [ ]에는 해당되는 곳에 √표를 합니다.<span class="fr">(앞쪽)</span></div>
@@ -440,7 +449,7 @@ const CSS = `
 .ls-drop.on{border-color:var(--accent);background:var(--accent-bg)}
 .ls-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .ls-thumbs img{height:90px;border:1px solid var(--line);border-radius:6px}
-.ls-docs label{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:14px}
+.ls-docs>label{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:14px}
 .ls-docs label input{width:auto}
 .ls-docs small{color:var(--muted)}
 .ls-chk{display:grid;gap:6px;font-size:13px}
@@ -553,6 +562,10 @@ function build(box) {
       <button type="button" id="lsOfSave" style="margin-top:8px">사무소 정보 저장</button> <span class="note" id="lsOfMsg"></span></div>
     <div class="card ls-docs"><h3>출력할 서류</h3>
       ${DOCS.map(([k, l, s]) => `<label><input type="checkbox" data-doc="${k}"> ${esc(l)} <small>${esc(s)}</small></label>`).join('')}
+      <div class="ls-grid" style="margin-top:6px">
+        ${field(['r21Type', '신고서 종류', 's', [['변경', '변경신고서 (기본)'], ['최초', '최초 신고서']]])}
+        ${field(['r21Implied', '묵시적 갱신 여부', 's', [['X', 'X (기본)'], ['O', 'O'], ['', '빈칸']]])}
+      </div>
       <div class="ls-top" style="margin-top:10px"><button class="primary" type="button" id="lsPrint">출력하기</button>
         <button type="button" id="lsClear">입력 내용 지우기</button>
         <span class="note grow">임대인·임차인 정보는 저장하지 않아요. 창을 닫으면 사라져요. ('다른 기기로 보내기'를 누를 때만 24시간 임시 보관)</span></div></div>
@@ -687,7 +700,13 @@ function keyMsg() {
 let timer = 0;
 function onInput(e) {
   const i = e.target;
-  if (i.dataset.k) { V[i.dataset.k] = i.dataset.m ? (M(i.value) ? String(M(i.value)) : '') : i.value; i.classList.remove('ai'); aiFilled.delete(i.dataset.k); }
+  if (i.dataset.k) {
+    V[i.dataset.k] = i.dataset.m ? (M(i.value) ? String(M(i.value)) : '') : i.value; i.classList.remove('ai'); aiFilled.delete(i.dataset.k);
+    if (i.dataset.k === 'hArea' || i.dataset.k === 'hUnit') {
+      const p = autoPrice(), hp = document.querySelector('#tabLease [data-k="hPrice"]');
+      if (p && hp) { V.hPrice = String(p); hp.value = won(p); hp.classList.remove('ai'); aiFilled.delete('hPrice'); }
+    }
+  }
   else if (i.dataset.o) office[i.dataset.o] = i.value;
   else if (i.dataset.doc) pick[i.dataset.doc] = i.checked;
   else if (i.id === 'lsShowRrn') pick.showRrn = i.checked;
@@ -703,6 +722,8 @@ function check() {
   if (dep) out.push(dep <= P.amount
     ? `<span class="ls-ok">✓ 보증금 ${won(dep)}원 ≤ 우선변제금 → 보증 미가입 동의서 대상</span>`
     : `<span class="ls-no">✕ 보증금 ${won(dep)}원이 우선변제금보다 커요 → 미가입 동의서 대상 아님. 보증 가입 또는 일부보증 검토</span>`);
+  const ap = autoPrice();
+  if (ap) out.push(`주택가격: ${esc(V.hArea)}㎡ × ${won(V.hUnit)}원 × 120% = <b>${won(ap)}원</b> → 60% = <b>${won(Math.floor(ap * 0.6))}원</b>${M(V.hPrice) && M(V.hPrice) !== ap ? ' <span class="ls-no">(주택가격 칸은 직접 고친 값 ' + won(V.hPrice) + '원 사용 중)</span>' : ''}`);
   if (p.ready) out.push(p.t <= 0
     ? `일부보증 계산: (${won(p.a) || 0} + ${won(p.b)}) − ${won(p.c)} = <span class="ls-ok">0원 이하 → 보증 미가입 가능 (일부보증 동의서에 '미가입 동의')</span>`
     : `일부보증 계산: (${won(p.a) || 0} + ${won(p.b)}) − ${won(p.c)} = <b>${won(p.t)}원</b> → 이 금액만 보증 가입 (일부보증 동의서)`);
