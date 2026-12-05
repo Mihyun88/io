@@ -1,4 +1,4 @@
-// 허브(착한언니복덕방) 계정 로그인 게이트 — 허브와 같은 Firebase 프로젝트(inandout-4ae36) 사용
+// 로그인 게이트 — 이 사이트 전용 Firebase 프로젝트(goodsister-tool)의 이메일/비밀번호 계정 사용
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, signOut, signInWithEmailAndPassword,
@@ -6,16 +6,16 @@ import {
   setPersistence, browserSessionPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
-const HUB_CONFIG = {
-  apiKey: "AIzaSyASwBB4b-VBdV6i19V7Ov6AuvfmyLezTNk",
-  authDomain: "inandout-4ae36.firebaseapp.com",
-  projectId: "inandout-4ae36",
-  storageBucket: "inandout-4ae36.firebasestorage.app",
-  messagingSenderId: "825308166553",
-  appId: "1:825308166553:web:a3ecb22e47137b79993b08"
+const GATE_CONFIG = {
+  apiKey: "AIzaSyCt4C9ARMLVAIPDSSZuHmrQ_5e5nb_N73E",
+  authDomain: "goodsister-tool.firebaseapp.com",
+  projectId: "goodsister-tool",
+  storageBucket: "goodsister-tool.firebasestorage.app",
+  messagingSenderId: "269997770084",
+  appId: "1:269997770084:web:c603a0acd149b1105d2671"
 };
-// 세금 탭이 쓰는 다른 Firebase 앱과 섞이지 않도록 이름을 따로 둔다
-const app = getApps().find(a => a.name === 'hub') || initializeApp(HUB_CONFIG, 'hub');
+// 세금 탭의 Firebase 초기화와 부딪히지 않도록 이름을 따로 둔다
+const app = getApps().find(a => a.name === 'gate') || initializeApp(GATE_CONFIG, 'gate');
 const auth = getAuth(app);
 setPersistence(auth, browserSessionPersistence).catch(() => {});
 
@@ -31,7 +31,8 @@ const MSG = {
   'auth/too-many-requests': '시도가 너무 많습니다. 잠시 후 다시 해 주세요.',
   'auth/invalid-verification-code': '인증 코드가 맞지 않습니다.',
   'auth/unauthorized-domain': '이 사이트 주소가 Firebase 승인 도메인에 아직 등록되지 않았습니다.',
-  'auth/network-request-failed': '네트워크 연결을 확인해 주세요.'
+  'auth/network-request-failed': '네트워크 연결을 확인해 주세요.',
+  'auth/operation-not-allowed': 'Firebase에서 이메일/비밀번호 로그인이 아직 꺼져 있습니다.'
 };
 const msgOf = e => MSG[e && e.code] || ('로그인 실패 (' + ((e && e.code) || '알 수 없는 오류') + ')');
 
