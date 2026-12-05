@@ -5,6 +5,10 @@ import {
   getMultiFactorResolver, TotpMultiFactorGenerator,
   setPersistence, browserSessionPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import {
+  getFirestore, collection, addDoc, getDocs, getDoc, deleteDoc, doc, query, where,
+  serverTimestamp, Timestamp
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const GATE_CONFIG = {
   apiKey: "AIzaSyCt4C9ARMLVAIPDSSZuHmrQ_5e5nb_N73E",
@@ -18,6 +22,41 @@ const GATE_CONFIG = {
 const app = getApps().find(a => a.name === 'gate') || initializeApp(GATE_CONFIG, 'gate');
 const auth = getAuth(app);
 setPersistence(auth, browserSessionPersistence).catch(() => {});
+
+// ---- 계약서류 임시 보관함 (휴대폰 → PC) ----
+// 로그인한 본인 계정만 읽고 지울 수 있음. 24시간 지나면 목록에서 빠지고 지워짐. 가져오면 즉시 삭제.
+const db = getFirestore(app);
+const TMP = 'lease_tmp', DAY = 24 * 60 * 60 * 1000;
+const me = () => { const u = auth.currentUser; if (!u) throw new Error('로그인이 필요해요'); return u; };
+window.GS_TMP = {
+  async save(label, data) {
+    const u = me();
+    await addDoc(collection(db, TMP), {
+      owner: u.uid, label, data: JSON.stringify(data),
+      createdAt: serverTimestamp(), expireAt: Timestamp.fromMillis(Date.now() + DAY)
+    });
+  },
+  async list() {
+    const u = me(), now = Date.now(), out = [];
+    const q = await getDocs(query(collection(db, TMP), where('owner', '==', u.uid)));
+    for (const d of q.docs) {
+      const x = d.data(), exp = x.expireAt && x.expireAt.toMillis ? x.expireAt.toMillis() : 0;
+      if (exp <= now) { deleteDoc(d.ref).catch(() => {}); continue; } // 24시간 지난 건 정리
+      out.push({ id: d.id, label: x.label || '', created: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : now, expire: exp });
+    }
+    return out.sort((a, b) => b.created - a.created);
+  },
+  async take(id) {
+    me();
+    const ref = doc(db, TMP, id), s = await getDoc(ref);
+    if (!s.exists()) throw new Error('이미 가져갔거나 지워진 내용이에요');
+    const x = s.data();
+    await deleteDoc(ref);
+    if (!x.expireAt || x.expireAt.toMillis() <= Date.now()) throw new Error('24시간이 지나 지워진 내용이에요');
+    return JSON.parse(x.data);
+  },
+  async remove(id) { me(); await deleteDoc(doc(db, TMP, id)); }
+};
 
 const $ = id => document.getElementById(id);
 const err = m => { $('gErr').textContent = m || ''; };

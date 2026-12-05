@@ -446,6 +446,9 @@ const CSS = `
 .ls-docs small{color:var(--muted)}
 .ls-chk{display:grid;gap:6px;font-size:13px}
 .ls-ok{color:#1a7f37;font-weight:600}.ls-no{color:#c62828;font-weight:600}
+.ls-tmp{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line,#dde1e6)}
+.ls-tmpi{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line,#eee);font-size:13px}
+.ls-tmpi b{flex:1;min-width:160px;font-weight:600}.ls-tmpi small{color:var(--muted,#667)}
 .ls-pages{margin-top:10px}
 .pg{width:210mm;min-height:297mm;padding:11mm 12mm;background:#fff;color:#000;margin:0 auto 14px;box-shadow:0 1px 6px rgba(0,0,0,.18);font-family:'Malgun Gothic','Batang',serif;font-size:10pt;line-height:1.45;position:relative}
 .pg p{margin:6px 0}
@@ -531,6 +534,12 @@ function build(box) {
       <div class="ls-thumbs" id="lsThumbs"></div>
       <div class="ls-top" style="margin-top:10px"><button class="primary" type="button" id="lsRead" disabled>AI로 읽기</button>
         <span class="note grow" id="lsMsg">사진은 'AI로 읽기'를 누를 때만 Claude(Anthropic)로 보내져요. 사진 없이 아래에 바로 입력해도 돼요.</span></div>
+      <div class="ls-tmp">
+        <div class="ls-top"><button type="button" id="lsTmpSave">다른 기기로 보내기</button>
+          <button type="button" id="lsTmpLoad">보낸 내용 가져오기</button>
+          <span class="note grow" id="lsTmpMsg">휴대폰에서 읽고 PC에서 출력할 때 써요. 입력 내용만(사진 제외) 24시간 임시 보관하고, 가져오면 바로 지워져요.</span></div>
+        <div id="lsTmpList"></div>
+      </div>
     </div>
     ${GROUPS.map(([t, fs]) => `<div class="card"><h3>${esc(t)}</h3><div class="ls-grid">${fs.map(field).join('')}</div>${t.startsWith('보증') ? '<div class="ls-chk" id="lsCheck" style="margin-top:10px"></div>' : ''}</div>`).join('')}
     <div class="card"><h3>행정정보 공동이용 동의서</h3><div class="ls-grid">
@@ -543,7 +552,7 @@ function build(box) {
       ${DOCS.map(([k, l, s]) => `<label><input type="checkbox" data-doc="${k}"> ${esc(l)} <small>${esc(s)}</small></label>`).join('')}
       <div class="ls-top" style="margin-top:10px"><button class="primary" type="button" id="lsPrint">출력하기</button>
         <button type="button" id="lsClear">입력 내용 지우기</button>
-        <span class="note grow">임대인·임차인 정보는 저장하지 않아요. 창을 닫으면 사라져요.</span></div></div>
+        <span class="note grow">임대인·임차인 정보는 저장하지 않아요. 창을 닫으면 사라져요. ('다른 기기로 보내기'를 누를 때만 24시간 임시 보관)</span></div></div>
   </div>
   <div class="ls-pages" id="lsPages"></div>`;
 
@@ -578,8 +587,87 @@ function build(box) {
   drop.ondragleave = () => drop.classList.remove('on');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); addFiles(e.dataTransfer.files); };
   $('lsRead').onclick = readAI;
+  $('lsTmpSave').onclick = tmpSave;
+  $('lsTmpLoad').onclick = tmpLoad;
+  $('lsTmpList').onclick = tmpListClick;
   // 화면에서 바로 넘어온 값 반영
   box.querySelectorAll('[data-k]').forEach(i => { V[i.dataset.k] = i.value; });
+  render();
+}
+
+// ---------------- 다른 기기로 보내기 (24시간 임시 보관) ----------------
+const maskName = s => { s = String(s || '').trim(); return !s ? '' : s.length <= 2 ? s[0] + '*' : s[0] + '*'.repeat(s.length - 2) + s.slice(-1); };
+function tmpErr(e) {
+  const c = e && e.code || '';
+  if (/permission-denied/.test(c)) return '서버 권한 설정이 아직 안 됐어요 (Firestore 규칙에 임시 보관함 추가 필요).';
+  if (/unavailable|network/.test(c)) return '인터넷 연결을 확인해 주세요.';
+  return (e && e.message) || '알 수 없는 오류';
+}
+async function tmpSave() {
+  const msg = $('lsTmpMsg');
+  if (!window.GS_TMP) { msg.textContent = '임시 보관 기능을 불러오지 못했어요. 새로고침해 주세요.'; return; }
+  const data = { V: {}, ai: [...aiFilled], pick: {} };
+  document.querySelectorAll('#tabLease [data-k]').forEach(i => { if (V[i.dataset.k]) data.V[i.dataset.k] = V[i.dataset.k]; });
+  if (!Object.keys(data.V).length) { msg.textContent = '보낼 입력 내용이 없어요.'; return; }
+  ['consent', 'nogo', 'partial', 'r21', 'showRrn'].forEach(k => { data.pick[k] = !!pick[k]; });
+  const where = [V.pBld || V.pAddr || '주소 없음', V.pDong && `${V.pDong}동`, V.pHo && `${V.pHo}호`].filter(Boolean).join(' ');
+  const label = [where, V.tnName && `임차인 ${maskName(V.tnName)}`].filter(Boolean).join(' · ');
+  const btn = $('lsTmpSave'); btn.disabled = true; msg.textContent = '보내는 중…';
+  try {
+    await GS_TMP.save(label, data);
+    msg.innerHTML = '<span class="ls-ok">보냈어요.</span> PC에서 같은 계정으로 로그인 → 계약서류 → <b>보낸 내용 가져오기</b>. 24시간 뒤 자동 삭제돼요.';
+  } catch (e) { msg.textContent = '보내기 실패: ' + tmpErr(e); }
+  finally { btn.disabled = false; }
+}
+async function tmpLoad() {
+  const box = $('lsTmpList'), msg = $('lsTmpMsg');
+  if (!window.GS_TMP) { msg.textContent = '임시 보관 기능을 불러오지 못했어요. 새로고침해 주세요.'; return; }
+  box.innerHTML = '<div class="note">불러오는 중…</div>';
+  try {
+    const list = await GS_TMP.list();
+    const left = t => { const m = Math.max(0, Math.round((t - Date.now()) / 6e4)); return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`; };
+    const when = t => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    box.innerHTML = list.length ? list.map(x => `<div class="ls-tmpi"><b>${esc(x.label || '제목 없음')}</b>
+      <small>${esc(when(x.created))} 보냄 · ${esc(left(x.expire))} 뒤 삭제</small>
+      <button type="button" class="primary" data-take="${esc(x.id)}">가져오기</button>
+      <button type="button" data-del="${esc(x.id)}">삭제</button></div>`).join('')
+      : '<div class="note">보낸 내용이 없어요. (가져갔거나 24시간이 지나 지워졌을 수 있어요)</div>';
+  } catch (e) { box.innerHTML = ''; msg.textContent = '불러오기 실패: ' + tmpErr(e); }
+}
+async function tmpListClick(e) {
+  const b = e.target.closest('button'); if (!b) return;
+  const msg = $('lsTmpMsg');
+  if (b.dataset.del) {
+    if (!confirm('이 임시 보관 내용을 지울까요?')) return;
+    try { await GS_TMP.remove(b.dataset.del); } catch (err) { msg.textContent = '삭제 실패: ' + tmpErr(err); }
+    return tmpLoad();
+  }
+  if (b.dataset.take) {
+    if (Object.values(V).some(Boolean) && !confirm('지금 화면의 입력 내용을 가져온 내용으로 바꿀까요?')) return;
+    b.disabled = true;
+    try {
+      applyData(await GS_TMP.take(b.dataset.take));
+      $('lsTmpList').innerHTML = '';
+      msg.innerHTML = '<span class="ls-ok">가져왔어요.</span> 서버의 임시 보관 내용은 지웠어요. 노란 칸은 AI가 읽은 값이니 확인 후 출력하세요.';
+    } catch (err) { msg.textContent = '가져오기 실패: ' + tmpErr(err); tmpLoad(); }
+  }
+}
+function applyData(o) {
+  const src = o.V || {}, ai = new Set(o.ai || []);
+  V = {}; aiFilled.clear();
+  document.querySelectorAll('#tabLease [data-k]').forEach(i => {
+    const k = i.dataset.k, s = src[k] == null ? '' : String(src[k]);
+    if (i.tagName === 'SELECT') i.value = [...i.options].some(op => op.value === s) ? s : i.options[0].value;
+    else i.value = i.dataset.m ? won(s) : s;
+    V[k] = i.tagName === 'SELECT' ? i.value : s;
+    const isAi = ai.has(k) && !!i.value;
+    i.classList.toggle('ai', isAi); if (isAi) aiFilled.add(k);
+  });
+  if (o.pick) {
+    ['consent', 'nogo', 'partial', 'r21', 'showRrn'].forEach(k => { if (k in o.pick) pick[k] = !!o.pick[k]; });
+    document.querySelectorAll('#tabLease [data-doc]').forEach(c => { c.checked = !!pick[c.dataset.doc]; });
+    const r = $('lsShowRrn'); if (r) r.checked = !!pick.showRrn;
+  }
   render();
 }
 
