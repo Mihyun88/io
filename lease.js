@@ -82,8 +82,7 @@ const DOCS = [
   ['consent', '행정정보 공동이용 사전동의서', '항상'],
   ['nogo', '보증 미가입 동의서 (우선변제금 이하)', '항상'],
   ['partial', '임대보증금 일부보증 동의서', '필요할 때'],
-  ['r21', '임대차계약 신고서 (민간임대) + 위임장', '신고대행'],
-  ['r52', '주택 임대차 계약 신고서 + 위임장', '신고대행']
+  ['r21', '임대차계약 신고서 (별지 제21호, 앞·뒤) + 위임장 (별지 제3호)', '신고대행']
 ];
 
 // 화면 상태 (메모리에만)
@@ -299,6 +298,34 @@ function pg21() {
   </div>`;
 }
 
+function pg21back() {
+  return `<div class="pg"><div class="r sm">(뒤쪽)</div>
+    <table class="ft sm2">
+      <tr><th class="w2 c">신청인<br>제출서류</th><td>표준임대차계약서 사본. 묵시적 계약 갱신에 따른 변경신고의 경우에는 종전 임대차 계약신고 시 이미 제출한 표준임대차계약서 사본 제출을 생략할 수 있습니다.</td><td rowspan="2" class="c" style="width:18mm">수수료<br>없음</td></tr>
+      <tr><th class="c">담당 공무원<br>확인사항</th><td>1. 해당 민간임대주택의 등기사항증명서<br>2. 준주택의 경우 : 임차인의 주민등록표 초본. 이 경우 임차인이 「전자정부법」 제36조제1항에 따른 행정정보의 공동이용을 통한 확인에 동의하지 않는 경우에는 신청인이 직접 제출해야 합니다.</td></tr>
+    </table>
+    <div class="bar">작성방법</div>
+    <ol class="sm"><li>대출금은 임대주택을 매입하기 위한 대출금으로 민간매입임대주택에 한정하여 작성합니다.</li>
+      <li>임대조건란에 실제 임대조건을 적습니다.</li>
+      <li>신고사항이 변경된 경우에는 변경신고를 해야 합니다.</li>
+      <li>시장ㆍ군수ㆍ구청장은 임차인의 주민등록표 초본으로 실제 거주현황을 확인할 수 없는 경우 다음 각 호의 자료를 임대사업자, 관계 행정기관 또는 관련 단체 등에 요청할 수 있습니다.<br>가. 전화사용료 납부 확인서 &nbsp; 나. 케이블텔레비전 수신료 납부확인서<br>다. 자녀의 재학증명서 &nbsp; 라. 그 밖의 공공요금 영수증 등 거주현황을 확인할 수 있는 자료</li>
+      <li>행정정보 공동이용 동의서(임차인용)는 국토교통부장관이 따로 정한 양식을 사용해야 합니다.</li></ol>
+    <div style="border-top:2px solid #777;border-bottom:2px solid #777;padding:4mm 0;margin:8px 0">
+      <p style="font-size:11pt">위와 같이 임대차계약 신고를 하였음을 증명합니다.</p>
+      <p class="r">${sp}년${sp}월${sp}일</p>
+      <div style="display:flex;justify-content:center;align-items:center;gap:8mm"><b style="font-size:13pt;line-height:1.3">특 별 자 치 시 장<br>특 별 자 치 도 지 사<br>시장ㆍ군수ㆍ구청장</b><span style="border:2px solid #c00;padding:5mm 6mm;font-size:12pt">직인</span></div>
+    </div>
+    <div class="bar">처리절차</div>
+    <p class="sm">이 신고서는 아래와 같이 처리됩니다.</p>
+    <table class="ft sm2 c">
+      <tr><th style="width:45%">신청인</th><th>처리기관<br><small>특별자치시, 특별자치도, 시ㆍ군ㆍ자치구</small></th></tr>
+      <tr><td>임대차계약 신고서 작성ㆍ제출<br>(임대차계약 체결일부터 3개월 이내. 다만, 변경신고시 100호이상의 공동주택은 변경예정일 1개월 전)</td><td>접수 → 신고 내용 확인 (내용 조정 권고 시 신청인에게)<br>→ 임대차계약 신고대장 기재(별지 제22호서식)<br>→ 임대차계약 신고증명서 작성</td></tr>
+      <tr><td>임대차계약 신고증명서 발급</td><td>임대차계약 정보를 매분기별 공보에 공고</td></tr>
+    </table>
+    <div class="r sm foot">210mm×297mm[백상지(80g/㎡) 또는 중질지(80g/㎡)]</div>
+  </div>`;
+}
+
 function pgPoa3() {
   return `<div class="pg"><div class="pg-hd">■ 민원 처리에 관한 법률 시행규칙 [별지 제3호서식]</div>
     <div class="pg-t sp">위&nbsp;&nbsp;&nbsp;&nbsp;임&nbsp;&nbsp;&nbsp;&nbsp;장</div>
@@ -509,8 +536,7 @@ function build(box) {
       <label class="wide">이용기관 명칭 (비우면 주소의 시·구로 자동)<input data-k="agencyIn" autocomplete="off"></label></div>
       <label style="font-size:13px;display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="lsShowRrn" style="width:auto"> 동의서에 임차인 주민등록번호도 적기 (필요시 기재사항)</label></div>
     <div class="card"><h3>중개사무소 · 위임받는 사람 <small style="font-weight:400;color:var(--muted)">(신고대행 서류에 들어가요 · 이 브라우저에 저장)</small></h3>
-      <div class="ls-grid">${OFFICE.map(([k, l, w]) => `<label class="${w ? 'wide' : ''}">${esc(l)}<input data-o="${k}" autocomplete="off"></label>`).join('')}
-        <label>위임받는 사람 주민등록번호 (저장 안 함)<input id="lsDgRrn" autocomplete="off"></label></div>
+      <div class="ls-grid">${OFFICE.map(([k, l, w]) => `<label class="${w ? 'wide' : ''}">${esc(l)}<input data-o="${k}" autocomplete="off"></label>`).join('')}</div>
       <button type="button" id="lsOfSave" style="margin-top:8px">사무소 정보 저장</button> <span class="note" id="lsOfMsg"></span></div>
     <div class="card ls-docs"><h3>출력할 서류</h3>
       ${DOCS.map(([k, l, s]) => `<label><input type="checkbox" data-doc="${k}"> ${esc(l)} <small>${esc(s)}</small></label>`).join('')}
@@ -541,8 +567,7 @@ function build(box) {
   $('lsPrint').onclick = () => { render(); window.print(); };
   $('lsClear').onclick = () => {
     if (!confirm('임대인·임차인·계약 입력 내용을 모두 지울까요?')) return;
-    V = {}; aiFilled.clear(); photos = []; pick.dgRrn = ''; $('lsDgRrn').value = '';
-    box.querySelectorAll('[data-k]').forEach(i => { i.value = i.tagName === 'SELECT' ? i.options[0].value : ''; i.classList.remove('ai'); });
+    V = {}; aiFilled.clear(); photos = [];     box.querySelectorAll('[data-k]').forEach(i => { i.value = i.tagName === 'SELECT' ? i.options[0].value : ''; i.classList.remove('ai'); });
     thumbs(); render();
   };
   const drop = $('lsDrop');
@@ -597,8 +622,7 @@ function render() {
   if (pick.consent) pages.push(pgConsent());
   if (pick.nogo) pages.push(pgNogo());
   if (pick.partial) pages.push(pgPartial());
-  if (pick.r21) pages.push(pg21(), pgPoa3());
-  if (pick.r52) pages.push(pg52(), pgPoa52());
+  if (pick.r21) pages.push(pg21(), pg21back(), pgPoa3());
   $('lsPages').innerHTML = pages.join('') || '<div class="note">출력할 서류를 고르세요.</div>';
 }
 
