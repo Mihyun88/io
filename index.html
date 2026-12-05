@@ -566,7 +566,15 @@ function render(R) {
   const priceLink = link('https://www.realtyprice.kr/', '부동산공시가격알리미');
   row('개별공시지가(원/㎡)', fmt(jiga?.pblntfPclnd), jiga ? `${jiga.stdrYear}년 기준` : `${priceLink}에서 확인`);
   if (isOffi) {
-    row('건물 기준시가(오피스텔)', '', `국세청 고시라 자동 조회 불가. ${link('https://hometax.go.kr/', '홈택스')} → 조회/발급 → 기준시가 조회 → 오피스텔`);
+    // 오피스텔 기준시가 = ㎡당 기준시가(홈택스) × 건물면적(전유+공용). 단가는 국세청이라 자동 조회 불가
+    const offiArea = (+jeonArea || 0) + (+gongArea || 0);
+    h += `<tr><th>건물 기준시가(오피스텔)</th><td>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <input id="ofArea" inputmode="decimal" value="${offiArea ? Math.round(offiArea * 1000) / 1000 : ''}" placeholder="건물면적" style="width:110px">㎡ ×
+        <input id="ofUnit" inputmode="numeric" placeholder="㎡당 기준시가" style="width:140px">원 =
+        <span class="v" id="ofOut"></span><button type="button" id="ofCopy" data-v="" hidden>복사</button></div>
+      <div class="note">단가는 ${link('https://hometax.go.kr/', '홈택스')} → 조회/발급 → 기준시가 조회 → 상업용 건물/오피스텔에서 확인해 넣으세요.
+      면적은 건축물대장 전용 ${jeonArea || '?'} + 공용 ${gongArea || '?'}㎡로 자동 입력했어요. 홈택스 '건물면적'과 다르면 그 숫자로 고쳐 주세요.</div></td></tr>`;
   } else if (R.ho) {
     row('공동주택가격(원)', fmt(apt?.pblntfPc), apt ? `${apt.stdrYear}년 기준` : `${priceLink}에서 확인`);
   }
@@ -615,6 +623,12 @@ function roadAddr(R) { return R.roadAddr ? `도로명: ${esc(R.roadAddr)}` : '';
 
 // 거래예정금액 → 1주택 취득세율
 $('out').addEventListener('input', e => {
+  if (e.target.id === 'ofArea' || e.target.id === 'ofUnit') {
+    const a = parseFloat(String($('ofArea').value).replace(/[^\d.]/g, '')), u = +String($('ofUnit').value).replace(/[^\d]/g, '');
+    const v = a > 0 && u > 0 ? Math.round(a * u).toLocaleString('ko-KR') : '';
+    $('ofOut').textContent = v ? `${v}원` : ''; $('ofCopy').dataset.v = v; $('ofCopy').hidden = !v;
+    return;
+  }
   if (e.target.id !== 'acqPrice') return;
   const n = +String(e.target.value).replace(/[^\d]/g, ''), o = $('acqOut'), c = window._acqCtx || {};
   if (!n) { o.textContent = '금액을 넣으면 1주택 세율(6억~9억 구간 포함)을 계산해요'; return; }
