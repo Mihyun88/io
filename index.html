@@ -49,13 +49,43 @@ a{color:var(--accent)}
   th{width:105px}
 }
 @media print{header,.card.input,#keys{display:none}body{background:#fff}}
+body:not(.authed) .wrap{display:none}
+body.authed #gate{display:none}
+#gate{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#f4f5f7;z-index:99}
+#gate .box{background:#fff;border:1px solid #dde1e6;border-radius:12px;padding:28px 26px;width:min(340px,90vw);box-shadow:0 4px 18px rgba(0,0,0,.06)}
+#gate h2{margin:0 0 4px;font-size:19px}
+#gate p.sub{margin:0 0 18px;color:#667;font-size:13px}
+#gate label{display:block;font-size:13px;margin:0 0 10px}
+#gate input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfd4da;border-radius:8px;font-size:15px;margin-top:4px}
+#gate button{width:100%;padding:11px;border:0;border-radius:8px;background:#2f5bea;color:#fff;font-size:15px;cursor:pointer;margin-top:6px}
+#gate button:disabled{opacity:.5}
+#gate .err{color:#c0392b;font-size:13px;min-height:18px;margin-top:8px}
+#btnLogout{margin-left:6px}
+@media print{#gate{display:none}}
 </style>
 </head>
 <body>
+<div id="gate">
+  <div class="box">
+    <h2>착한언니복덕방</h2>
+    <p class="sub">허브 계정으로 로그인하세요</p>
+    <form id="gStep1">
+      <label>이메일<input id="gEmail" type="email" autocomplete="username" required></label>
+      <label>비밀번호<input id="gPw" type="password" autocomplete="current-password" required></label>
+      <button type="submit">로그인</button>
+    </form>
+    <form id="gStep2" hidden>
+      <label>인증 앱의 6자리 코드<input id="gCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label>
+      <button type="submit">확인</button>
+    </form>
+    <div class="err" id="gErr"></div>
+  </div>
+</div>
+<script type="module" src="auth.js?v=1"></script>
 <div class="wrap">
   <header>
     <h1>확인설명서 조회</h1>
-    <button id="btnKeys" type="button">인증키 설정</button>
+    <span><button id="btnKeys" type="button">인증키 설정</button><button id="btnLogout" type="button">로그아웃</button></span>
   </header>
 
   <div class="card keys" id="keys" hidden>
