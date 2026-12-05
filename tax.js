@@ -1064,23 +1064,26 @@ function mount() {
   const docBox = document.createElement('div'); docBox.id = 'tabDoc';
   while (header.nextSibling) docBox.appendChild(header.nextSibling);
   const tabs = document.createElement('nav'); tabs.className = 'tabs';
-  tabs.innerHTML = '<button type="button" data-tab="doc">확인설명서</button><button type="button" data-tab="tax">세금상담</button><button type="button" data-tab="move">이사정산</button>';
+  tabs.innerHTML = '<button type="button" data-tab="doc">확인설명서</button><button type="button" data-tab="tax">세금상담</button><button type="button" data-tab="move">이사정산</button><button type="button" data-tab="lease">계약서류</button>';
   const moveBox = document.createElement('div'); moveBox.id = 'tabMove'; moveBox.hidden = true; // settle.js 가 채움
+  const leaseBox = document.createElement('div'); leaseBox.id = 'tabLease'; leaseBox.hidden = true; // lease.js 가 채움
   const taxBox = document.createElement('div'); taxBox.id = 'tabTax'; taxBox.hidden = true;
   taxBox.innerHTML = `<div class="tx-grid"><div class="tx-col left" id="txLeft"></div>
     <div class="tx-col"><div class="tx-menu" id="txMenu"></div><div id="txForm"></div><div id="txRes"></div></div>
     <div class="tx-col side" id="txSide"></div></div>`;
   header.after(tabs);
-  tabs.after(docBox, taxBox, moveBox);
+  tabs.after(docBox, taxBox, moveBox, leaseBox);
   bind(taxBox);
   let rendered = false;
-  const TITLES = { doc: '확인설명서 조회', tax: '세금상담', move: '이사정산' };
+  const TITLES = { doc: '확인설명서 조회', tax: '세금상담', move: '이사정산', lease: '임대사업자 계약서류' };
   const show = t => {
     if (!TITLES[t]) t = 'doc';
-    const tax = t === 'tax', move = t === 'move';
-    docBox.hidden = t !== 'doc'; taxBox.hidden = !tax; moveBox.hidden = !move;
+    const tax = t === 'tax', move = t === 'move', lease = t === 'lease';
+    docBox.hidden = t !== 'doc'; taxBox.hidden = !tax; moveBox.hidden = !move; leaseBox.hidden = !lease;
     document.body.classList.toggle('taxmode', tax);
     document.body.classList.toggle('movemode', move);
+    document.body.classList.toggle('leasemode', lease);
+    if (lease && window.GS_LEASE) window.GS_LEASE.show();
     header.querySelector('h1').textContent = TITLES[t];
     $('btnKeys').hidden = t !== 'doc';
     tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
