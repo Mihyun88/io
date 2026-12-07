@@ -26,7 +26,8 @@ const DEFAULT_CX = [
 const OLD_NAMES = { grang: ['신촌그랑자이'] };
 // 기본 동호수 배치도 (사무실 배치도 사진에서 옮김 · 전용면적 타입). 「동호수 배치도」에서 고치면 그게 우선.
 const DEFAULT_LAYOUT = {
-  grang: `# 마포그랑자이 (사무실 배치도 사진 기준)
+  grang: `84C 분리형투룸
+# 마포그랑자이 (사무실 배치도 사진 기준)
 101동 5호 84A 남서
 101동 4호 84B 남동
 101동 3호 84A 남동
@@ -403,7 +404,7 @@ function parseLayout(text) {
     const l = raw.replace(/#.*/, '').trim();
     if (!l) continue;
     const p = l.split(/[\s\t]+/);
-    if (p.length < 3 || /단지$/.test(p[0])) continue;
+    if (p.length < 3 || /단지$/.test(p[0]) || /분리형/.test(l)) continue;
     const dong = p[0].replace(/동$/, '').toUpperCase();
     if (!/\d/.test(dong)) continue;
     const lines = p[1].replace(/호(라인)?$/, '').split(/[,·/]/).map(x => +x).filter(Boolean);
@@ -431,7 +432,26 @@ function subMap(c) {
   return hs.length > 1 ? hs.map(h => ({ name: h + '단지', ds: [...by[h]] })) : [];
 }
 const subOf = (c, dong) => { const d = String(dong || '').replace(/^0+/, ''); const g = c ? subMap(c).find(x => x.ds.includes(d)) : null; return g ? g.name : ''; };
-const sizeKey = u => String(Math.floor(u.excl || 0)); // 59.96 → 59, 84.98 → 84 (네이버 표기처럼)
+// 타입 메모: 배치도에 "84C 분리형투룸" 처럼 적으면 그 타입 매물·거래를 따로 봄
+function typeTags(c) {
+  const t = c ? (c.layout || '') + '\n' + (DEFAULT_LAYOUT[c.id] || '') : '', o = {}; // 직접 고친 배치도에 없어도 기본 메모는 살림
+  t.split(/\r?\n/).forEach(l => { const m = l.replace(/#.*/, '').trim().match(/^(?:타입\s*)?(\d+[A-Z]+)\s+(분리형\S*)/i); if (m) o[m[1].toUpperCase()] = m[2]; });
+  return o;
+}
+// 매물 → 추정 라인의 배치도 타입이 모두 분리형이면 '분리형'
+function unitTag(u) {
+  if (u._tag !== undefined) return u._tag;
+  const c = S.cx[u.cx]; let tag = '';
+  const T = typeTags(c);
+  if (Object.keys(T).length && u.dong) {
+    const L = layoutOf(c), g = guessHo(u, L), n = noteOf(c, u), ho = +String(n.ho || '').replace(/\D/g, '');
+    const lines = ho ? [ho % 100] : (g.lines || []);
+    const rows = L.filter(r => r.dong === u.dong && lines.includes(r.line) && Math.abs(tNum(r.type) - (u.excl || 0)) <= 2.5);
+    if (rows.length && rows.every(r => T[r.type])) tag = '분리형';
+  }
+  return (u._tag = tag);
+}
+const sizeKey = u => String(Math.floor(u.excl || 0)) + (u.cx && unitTag(u) ? '분리형' : ''); // 59.96 → 59, 84.98 → 84 (네이버 표기처럼)
 // 타입 비교: 배치도는 보통 전용면적 타입(84A), 네이버는 공급면적 타입(112A/113E). 글자가 같고 숫자가 공급·전용 어느 쪽이든 맞으면 같은 타입
 const tLetter = t => String(t).replace(/^[\d.]+/, '');
 const tNum = t => parseFloat(t) || 0;
@@ -513,7 +533,7 @@ body.listmode .wrap{max-width:1400px}
 .ls-kpi b{display:block;font-size:20px}
 .ls-kpi span{font-size:12px;color:var(--muted)}
 .ls-kpi .up b{color:#c0392b}.ls-kpi .dn b{color:#1f6feb}.ls-kpi .new b{color:#0a7d42}.ls-kpi .gone b{color:#b26a00}
-.ls-note.rt{color:#2a6b3a;font-weight:400;white-space:nowrap}tr.rtx td{color:#aaa;text-decoration:line-through}[data-rtt].on,[data-rtp].on{background:#1f2328;color:#fff!important;border-color:#1f2328}.t-s{color:#2f55d4}.t-j{color:#e5533b}.t-w{color:#18a23a}
+.ls-note.rt{color:#2a6b3a;font-weight:400;white-space:nowrap}tr.rtx td{color:#aaa;text-decoration:line-through}tr.rtm td{opacity:.55}tr.rtm td:last-child{opacity:1}select.mk{font-size:12px;padding:2px 4px}select.mk.on{background:#fff4d6;border-color:#e0b84f}[data-rtt].on,[data-rtp].on{background:#1f2328;color:#fff!important;border-color:#1f2328}.t-s{color:#2f55d4}.t-j{color:#e5533b}.t-w{color:#18a23a}
 .ls-views{display:flex;gap:6px;margin:6px 0 10px;flex-wrap:wrap}
 .ls-views button.on{background:#1f2328;color:#fff;border-color:#1f2328}
 .ls-tbl{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px}
@@ -780,7 +800,7 @@ function grpHeadHTML(g, cols) {
 }
 function filterBar(all, c) {
   const cnt = (f, skip) => { const m = {}; rowsFilter(c, all, skip).forEach(u => { const k = f(u); if (k) m[k] = (m[k] || 0) + 1; }); return m; };
-  const sizeN = cnt(sizeKey, 'sizes'), sizes = [...new Set(all.map(sizeKey))].filter(x => +x).sort((a, b) => a - b);
+  const sizeN = cnt(sizeKey, 'sizes'), sizes = [...new Set(all.map(sizeKey))].filter(x => parseInt(x)).sort((a, b) => parseInt(a) - parseInt(b) || a.length - b.length);
   const pyeong = k => { const ps = all.filter(u => sizeKey(u) === k && u.supply).map(u => Math.round(u.supply / 3.3058)); if (!ps.length) return ''; const lo = Math.min(...ps), hi = Math.max(...ps); return lo === hi ? `${lo}평` : `${lo}~${hi}평`; };
   const cxN = cnt(u => u.cx, 'cxs'), cxHas = new Set(all.map(u => u.cx)), cxIds = Object.keys(S.cx).filter(id => cxHas.has(id));
   const subK = u => { const n = subOf(S.cx[u.cx], u.dong); return n ? u.cx + '|' + n : ''; }, subN = cnt(subK, 'subs'), subs = [...new Set(all.map(subK).filter(Boolean))].sort();
@@ -788,7 +808,7 @@ function filterBar(all, c) {
   const allChip = (k, t) => `<button type="button" class="seg ${filt[k].length ? '' : 'on'}" data-fm="${k}" data-fv="">${t}</button>`;
   const chips = (cxIds.length > 1 ? `<div class="segs">${allChip('cxs', '전체 단지')}${cxIds.map(id => chip('cxs', id, esc(S.cx[id].name), cxN[id])).join('')}</div>` : '') +
     (subs.length ? `<div class="segs">${allChip('subs', '단지 전체')}${subs.map(k => { const [id, n] = k.split('|'); return chip('subs', k, (cxIds.length > 1 ? esc(S.cx[id].name) + ' ' : '') + esc(n), subN[k]); }).join('')}</div>` : '') +
-    (sizes.length > 1 ? `<div class="segs">${allChip('sizes', '전체 평형')}${sizes.map(k => chip('sizes', k, `${k}㎡${pyeong(k) ? ' · ' + pyeong(k) : ''}`, sizeN[k])).join('')}</div>` : '');
+    (sizes.length > 1 ? `<div class="segs">${allChip('sizes', '전체 평형')}${sizes.map(k => chip('sizes', k, `${parseInt(k)}㎡${/분리형/.test(k) ? ' 분리형' : ''}${pyeong(k) ? ' · ' + pyeong(k) : ''}`, sizeN[k])).join('')}</div>` : '');
   const seg = (k, v, t) => `<button type="button" class="seg ${filt[k] === v ? 'on' : ''}" data-fk="${k}" data-fv="${v}">${t}</button>`;
   const slider = (key, st, label) => { const r = rangeOf(st, filt[key]); return `<div class="rng-box"><div class="rng-h"><b>${label}</b> <span class="rng-l" data-rl="${key}">${rangeLabel(st, filt[key])}</span> <a href="#" data-a="rngReset" data-k="${key}">↺ 초기화</a></div>
       <div class="rng"><div class="rng-track"></div><input type="range" min="0" max="${st.v.length - 1}" step="1" value="${r[0]}" data-rng="${key}" data-i="0"><input type="range" min="0" max="${st.v.length - 1}" step="1" value="${r[1]}" data-rng="${key}" data-i="1"></div>
@@ -836,7 +856,7 @@ function bookHTML(cs) {
       const memo = [n.partner && `🤝 ${n.partner}`, n.memo].filter(Boolean).join(' · ');
       const row = `<tr class="${isOurs(uc, u) ? 'ours' : ''}${u._in ? ' gm' + (u._in === 'strong' ? ' gs' : ' gw') : ''}"><td><input type="checkbox" data-our="${esc(ek(u))}" ${isOurs(uc, u) ? 'checked' : ''} ${u.ours || u.manual ? 'disabled title="우리 매물"' : ''}></td>
         ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${u.dong ? esc(u.dong) + '동' : '-'}</td>${hoCell}<td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
-        <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}</td><td>${esc(u.dir)}</td><td class="${TCLS[u.trade] || ''}"><b>${u.trade}</b></td><td class="r"><b class="${TCLS[u.trade] || ''}">${priceText(u)}</b>${offerHTML(u)}${rtHint(u)}</td><td>${st}</td>
+        <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}${unitTag(u) ? ' <span class="tag h" title="배치도에 분리형으로 적힌 타입">분리형</span>' : ''}</td><td>${esc(u.dir)}</td><td class="${TCLS[u.trade] || ''}"><b>${u.trade}</b></td><td class="r"><b class="${TCLS[u.trade] || ''}">${priceText(u)}</b>${offerHTML(u)}${rtHint(u)}</td><td>${st}</td>
         <td class="ag" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td>${u.date ? u.date.slice(5) : ''}</td>
         <td class="memo" title="${esc(memo)}"><button type="button" class="pen" data-edit="${esc(ek(u))}" title="호수·공동중개·메모 입력">✎</button><span class="clip" style="display:inline">${esc(memo)}</span></td></tr>`;
       return row + (editKey === ek(u) ? editRowHTML(uc, u, COLS) : '');
@@ -882,7 +902,7 @@ function setHTML(c) {
   const L = layoutOf(c);
   return `<div class="card ls-set"><h3 style="margin-top:0">${esc(c.name)} 동호수 배치도</h3>
     <p class="ls-note">한 줄에 하나씩 <b>동 라인 타입 향</b>. 같은 타입·향 라인이 여러 개면 쉼표로. 향은 몰라도 됩니다.<br>
-    예) <code>307동 1호 80E 남향</code> · <code>307동 2,3호 80B 남서향</code> · <code>412 4 113E 남</code><br>1단지·2단지로 나눠 보려면 한 줄에 <code>1단지 101~108동</code> · <code>2단지 109~115, 120동</code> 처럼 적어 주세요.</p>
+    예) <code>307동 1호 80E 남향</code> · <code>307동 2,3호 80B 남서향</code> · <code>412 4 113E 남</code><br>분리형 같은 특별한 타입은 <code>84C 분리형투룸</code>처럼 한 줄로 적으면 따로 봐요.<br>1단지·2단지로 나눠 보려면 한 줄에 <code>1단지 101~108동</code> · <code>2단지 109~115, 120동</code> 처럼 적어 주세요.</p>
     <textarea id="lsLayout" spellcheck="false">${esc(c.layout && c.layout.trim() ? c.layout : (DEFAULT_LAYOUT[c.id] || ''))}</textarea>
     <div class="ls-row"><button class="primary" data-a="saveLayout" type="button">배치도 저장</button><span class="ls-note">인식된 라인 ${L.length}개</span></div>
     <h4>실거래 조회 이름</h4>
@@ -972,9 +992,37 @@ function rtRows(c) {
     if (i >= 0) { used.add(i); out[i].dong = out[i].dong || h.dong; out[i].src = 'gp'; }
     else out.push({ d: h.d, dong: h.dong, f: h.f, a: h.t, trade: h.trade, p: h.p, mon: h.mon, src: 'p' });
   });
-  return out.sort((a, b) => b.d.localeCompare(a.d) || b.f - a.f);
+  return markRows(c, out.sort((a, b) => b.d.localeCompare(a.d) || b.f - a.f));
 }
 const sizeOfA = a => Math.floor(a);
+// 특수 거래 표시: 가족간·특수 / 분리형 / 기타 → 시세 요약·매물 비교에서 뺌
+const MK = ['가족간·특수', '분리형', '기타 제외'];
+const dealKey = r => [r.d, r.dong || '', r.f, r.trade, r.p, r.mon || 0].join('|');
+function markRows(c, rows) {
+  const M = c.rtMark || {}, R = c.rtRule || [], T = typeTags(c), L = Object.keys(T).length ? layoutOf(c) : [];
+  // 그 동·평형에 분리형 타입이 있으면 (예: 106동 84C) 낮은 거래를 분리형으로 추정, 그 동이 전부 분리형이면 확정
+  const tagDong = r => { const rs = L.filter(x => x.dong === r.dong && Math.abs(tNum(x.type) - r.a) <= 2.5); return rs.some(x => T[x.type]); };
+  const allTag = r => { const rs = L.filter(x => x.dong === r.dong && Math.abs(tNum(x.type) - r.a) <= 2.5); return rs.length && rs.every(x => T[x.type]); };
+  rows.forEach(r => {
+    const m = M[dealKey(r)];
+    if (m) { r.mk = m === 'ok' ? '' : m; r.mkHand = true; }
+    else if (allTag(r)) { r.mk = '분리형'; r.mkSep = true; }
+  });
+  // 자동: 같은 평형 중간값보다 매매 25%·전세 40% 넘게 낮으면 '특수 의심'
+  const med = {};
+  rows.filter(r => !r.mk && !r.x && r.trade !== '월세').forEach(r => { const k = r.trade + '|' + sizeOfA(r.a); (med[k] = med[k] || []).push(r.p); });
+  Object.keys(med).forEach(k => { const v = med[k].sort((a, b) => a - b); med[k] = v.length >= 3 ? v[Math.floor(v.length / 2)] : 0; });
+  rows.forEach(r => {
+    if (r.mk || r.mkHand || r.x || (r.trade === '월세' && !R.length)) return;
+    const m = med[r.trade + '|' + sizeOfA(r.a)];
+    // 동·층 규칙(예: 104동 4층 84 분리형)은 그 층의 다른 호수와 섞이지 않게 같은 평형보다 15% 넘게 낮은 거래에만
+    const rule = R.find(x => x.dong === r.dong && x.f === r.f && x.size === sizeOfA(r.a));
+    if (rule && m && r.p < m * 0.85) { r.mk = rule.reason; r.mkRule = true; return; }
+    if (m && r.p < m * 0.85 && tagDong(r)) { r.mk = '분리형'; r.mkAuto = true; r.mkSep = true; return; }
+    if (m && r.p < m * (r.trade === '매매' ? 0.75 : 0.6)) { r.mk = '특수 의심'; r.mkAuto = true; }
+  });
+  return rows;
+}
 
 // ================= 최근 3개월 실거래 (매매·전세·월세) =================
 const RT_DAYS = 90, RT_TTL = 6 * 3600e3;
@@ -1020,7 +1068,7 @@ const rtPrice = r => r.trade === '월세' ? `${W(r.p) || 0}/${r.mon}` : W(r.p);
 function rtHint(u) {
   const c = S.cx[u.cx] || CX(); if (!c || !u.excl) return '';
   const since = ymd(new Date(Date.now() - RT_DAYS * 864e5));
-  const list = rtRows(c).filter(r => !r.x && r.d >= since && r.trade === u.trade && Math.abs(sizeOfA(r.a) - sizeOfA(u.excl)) <= 1);
+  const sep = unitTag(u), list = rtRows(c).filter(r => !r.x && (sep ? r.mk === '분리형' : !r.mk) && r.d >= since && r.trade === u.trade && Math.abs(sizeOfA(r.a) - sizeOfA(u.excl)) <= 1);
   if (!list.length) return '';
   const one = r => `${rtPrice(r)} · ${mmdd(r.d)} ${r.dong ? r.dong + '동 ' : ''}${r.f}층`;
   const sd = u.dong && list[0].dong !== u.dong && list.find(r => r.dong === u.dong);
@@ -1037,20 +1085,22 @@ function rtHTML(c) {
     <p class="ls-note" style="margin:0 0 8px">국토부 실거래(최근 3개월, 전월세는 동이 안 나옴)${c.hist && c.hist.length ? ` + 붙여넣은 거래내역 ${c.hist.length}건 (${c.hist[c.hist.length - 1].d} ~ ${c.hist[0].d})` : ''}${c.rt ? ` · 국토부 ${new Date(c.rt.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 조회` : rtBusy ? ' · 국토부 불러오는 중…' : ''}${rtErr ? ' · 국토부 오류: ' + esc(rtErr) : ''}<br>
     부동산 앱 「거래현황」 화면(계약·일·가격·타입·거래동층)을 복사해 위 붙여넣기 칸에 넣고 「정리하기」를 누르면 동까지 합쳐져요.</p>`;
   const rows = rtRows(c).filter(r => r.d >= since && (T === '전체' || r.trade === T));
-  const ok = rows.filter(r => !r.x);
-  const grp = {}; ok.forEach(r => { const k = r.trade + '|' + sizeOfA(r.a); (grp[k] = grp[k] || []).push(r); });
+  const ok = rows.filter(r => !r.x && (!r.mk || r.mk === '분리형'));
+  const grp = {}; ok.forEach(r => { const k = r.trade + '|' + sizeOfA(r.a) + (r.mk === '분리형' ? '분리형' : ''); (grp[k] = grp[k] || []).push(r); });
   const order = { 매매: 0, 전세: 1, 월세: 2 };
-  const sum = Object.keys(grp).sort((a, b) => { const [ta, sa] = a.split('|'), [tb, sb] = b.split('|'); return order[ta] - order[tb] || sa - sb; }).map(k => {
+  const sum = Object.keys(grp).sort((a, b) => { const [ta, sa] = a.split('|'), [tb, sb] = b.split('|'); return order[ta] - order[tb] || parseInt(sa) - parseInt(sb) || sa.length - sb.length; }).map(k => {
     const g = grp[k], [t, sz] = k.split('|'), v = g.map(r => r.p), lo = Math.min(...v), hi = Math.max(...v);
-    return `<tr><td class="${TCLS[t]}"><b>${t}</b></td><td>${sz}㎡</td><td class="r">${g.length}건</td><td class="r"><b class="${TCLS[t]}">${rtPrice(g[0])}</b> <span class="ls-note">${mmdd(g[0].d)} ${g[0].dong ? g[0].dong + '동 ' : ''}${g[0].f}층</span></td><td class="r">${t === '월세' ? '' : lo === hi ? W(lo) : `${W(lo)} ~ ${W(hi)}`}</td></tr>`;
+    return `<tr><td class="${TCLS[t]}"><b>${t}</b></td><td>${parseInt(sz)}㎡${/분리형/.test(sz) ? ' <span class="tag h">분리형</span>' : ''}</td><td class="r">${g.length}건</td><td class="r"><b class="${TCLS[t]}">${rtPrice(g[0])}</b> <span class="ls-note">${mmdd(g[0].d)} ${g[0].dong ? g[0].dong + '동 ' : ''}${g[0].f}층</span></td><td class="r">${t === '월세' ? '' : lo === hi ? W(lo) : `${W(lo)} ~ ${W(hi)}`}</td></tr>`;
   }).join('');
-  const list = rows.map(r => `<tr class="${r.x ? 'rtx' : ''}"><td>${r.d}</td><td class="${TCLS[r.trade]}"><b>${r.trade}</b></td><td>${esc(r.dong ? r.dong + '동' : '')}</td><td>${r.f}층</td><td>${r.src === 'p' ? sizeOfA(r.a) : r.a}㎡</td><td class="r"><b class="${TCLS[r.trade]}">${rtPrice(r)}</b></td>
+  const mkSel = r => `<select data-mk="${esc(dealKey(r))}" data-mkd="${esc(r.dong || '')}" data-mkf="${r.f}" data-mks="${sizeOfA(r.a)}" class="mk ${r.mk ? 'on' : ''}">
+      <option value="">${r.mkAuto ? (r.mkSep ? '분리형 추정(자동)' : '특수 의심(자동)') : r.mkSep ? '분리형(배치도)' : '정상'}</option>${r.mkAuto || r.mkSep ? '<option value="ok">일반 타입으로</option>' : ''}${MK.map(m => `<option ${r.mk === m ? 'selected' : ''}>${m}</option>`).join('')}</select>${r.mkRule ? ' <span class="ls-note" title="같은 동·층·평형은 모두 이렇게 봄">(동·층 규칙)</span>' : ''}`;
+  const list = rows.map(r => `<tr class="${r.x ? 'rtx' : ''}${r.mk ? ' rtm' : ''}"><td>${r.d}</td><td class="${TCLS[r.trade]}"><b>${r.trade}</b></td><td>${esc(r.dong ? r.dong + '동' : '')}</td><td>${r.f}층</td><td>${r.src === 'p' ? sizeOfA(r.a) : r.a}㎡</td><td class="r"><b class="${TCLS[r.trade]}">${rtPrice(r)}</b></td>
     <td>${r.x ? '<span class="tag h">해제</span>' : ''}${esc(r.ct || '')}${r.ct === '갱신' && (r.pd || r.pm) ? ` <span class="ls-note">(종전 ${W(r.pd)}${r.pm ? '/' + r.pm : ''})</span>` : ''}</td><td class="ls-note">${esc(r.term || '')}</td>
-    <td class="ls-note">${r.src === 'p' ? '붙여넣기' : r.src === 'gp' ? '국토부+붙여넣기' : '국토부'}</td></tr>`).join('');
+    <td class="ls-note">${r.src === 'p' ? '붙여넣기' : r.src === 'gp' ? '국토부+붙여넣기' : '국토부'}</td><td>${r.x ? '' : mkSel(r)}</td></tr>`).join('');
   return `<div class="card">${head}
-    ${rows.length ? `<h4 style="margin:6px 0">평형별 요약</h4><div class="ls-tbl"><table><tr><th>거래</th><th>전용</th><th>건수</th><th>가장 최근</th><th>최저 ~ 최고</th></tr>${sum}</table></div>
+    ${rows.length ? `<h4 style="margin:6px 0">평형별 요약 <span class="ls-note" style="font-weight:400">가족간·특수로 표시한 거래는 빼고, 분리형은 따로 계산</span></h4><div class="ls-tbl"><table><tr><th>거래</th><th>전용</th><th>건수</th><th>가장 최근</th><th>최저 ~ 최고</th></tr>${sum}</table></div>
     <h4 style="margin:12px 0 6px">실거래 ${rows.length}건</h4><div class="ls-tbl"><table>
-    <tr><th>계약일</th><th>거래</th><th>동</th><th>층</th><th>전용</th><th>금액</th><th>신규·갱신</th><th>계약기간</th><th>출처</th></tr>
+    <tr><th>계약일</th><th>거래</th><th>동</th><th>층</th><th>전용</th><th>금액</th><th>신규·갱신</th><th>계약기간</th><th>출처</th><th>시세 반영</th></tr>
     ${list}</table></div>` : `<p class="ls-note">이 기간 실거래가 없습니다.</p>`}</div>`;
 }
 
@@ -1066,7 +1116,7 @@ async function srvSave() {
   msg(`서버에 저장했습니다 (${c.name} · ${ds.length}일치)`);
 }
 // 메모·우리 매물·배치도처럼 손으로 고친 것: 로그인돼 있으면 그 단지 설정만 바로 서버에 저장
-const cfgOf = c => ({ id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals, notes: c.notes, manual: c.manual, hist: c.hist || [] });
+const cfgOf = c => ({ id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals, notes: c.notes, manual: c.manual, hist: c.hist || [], rtMark: c.rtMark || {}, rtRule: c.rtRule || [] });
 async function cfgSave(c) {
   if (!(window.GS_FB && GS_FB.user && GS_FB.user() && window.firebase)) return false;
   const fs = window.firebase.firestore(), ts = window.firebase.firestore.FieldValue.serverTimestamp();
@@ -1088,7 +1138,7 @@ async function srvLoad() {
     if (x.kind === 'cfg') {
       const cfg = JSON.parse(x.data);
       const c = S.cx[cfg.id] || (S.cx[cfg.id] = blankCx(cfg));
-      Object.assign(c, { name: cfg.name, lawd: cfg.lawd, aliases: cfg.aliases || '', layout: cfg.layout || '', ours: { ...cfg.ours, ...c.ours }, deals: { ...cfg.deals, ...c.deals }, notes: { ...(cfg.notes || {}), ...(c.notes || {}) },
+      Object.assign(c, { name: cfg.name, lawd: cfg.lawd, aliases: cfg.aliases || '', layout: cfg.layout || '', ours: { ...cfg.ours, ...c.ours }, deals: { ...cfg.deals, ...c.deals }, rtMark: { ...(cfg.rtMark || {}), ...(c.rtMark || {}) }, rtRule: (c.rtRule && c.rtRule.length ? c.rtRule : cfg.rtRule || []), notes: { ...(cfg.notes || {}), ...(c.notes || {}) },
         manual: (c.manual || []).concat((cfg.manual || []).filter(m => !(c.manual || []).some(x => x.id === m.id))),
         hist: (() => { const h = c.hist || [], k = new Set(h.map(histKey)); return h.concat((cfg.hist || []).filter(x => !k.has(histKey(x)))).sort((a, b) => b.d.localeCompare(a.d)); })() });
     }
@@ -1215,6 +1265,16 @@ function bind() {
     finally { b.disabled = false; }
   });
   root.addEventListener('change', e => {
+    const mk = e.target.getAttribute('data-mk');
+    if (mk != null) {
+      const c = CX(), v = e.target.value; c.rtMark = c.rtMark || {}; c.rtRule = c.rtRule || [];
+      const dong = e.target.dataset.mkd, f = +e.target.dataset.mkf, size = +e.target.dataset.mks;
+      c.rtRule = c.rtRule.filter(x => !(x.dong === dong && x.f === f && x.size === size));
+      if (v === '분리형' && dong && confirm(`${dong}동 ${f}층 ${size}㎡ 거래 중 같은 평형보다 많이 낮은 거래는 앞으로도 분리형으로 볼까요?\n(그 층 다른 호수의 보통 거래는 그대로 · 취소를 누르면 이 거래만)`)) { c.rtRule.push({ dong, f, size, reason: v }); delete c.rtMark[mk]; }
+      else if (v) c.rtMark[mk] = v; else delete c.rtMark[mk];
+      save(); render(); autoSync(c, v && v !== 'ok' ? `「${v}」로 표시 — 시세 비교에서 뺐어요` : '정상 거래로 표시');
+      return;
+    }
     const o = e.target.getAttribute('data-our');
     if (o != null) { const p = o.indexOf('::'), c = S.cx[o.slice(0, p)] || CX(), k = o.slice(p + 2); if (e.target.checked) c.ours[k] = true; else delete c.ours[k]; save(); render(); autoSync(c, e.target.checked ? '우리 매물로 표시' : '우리 매물 표시 해제'); return; }
     if (e.target.dataset.rng) { render(); return; }
