@@ -403,7 +403,7 @@ function parseLayout(text) {
     const l = raw.replace(/#.*/, '').trim();
     if (!l) continue;
     const p = l.split(/[\s\t]+/);
-    if (p.length < 3) continue;
+    if (p.length < 3 || /단지$/.test(p[0])) continue;
     const dong = p[0].replace(/동$/, '').toUpperCase();
     if (!/\d/.test(dong)) continue;
     const lines = p[1].replace(/호(라인)?$/, '').split(/[,·/]/).map(x => +x).filter(Boolean);
@@ -413,6 +413,20 @@ function parseLayout(text) {
   }
   return rows;
 }
+// 단지 안의 1단지·2단지: 배치도에 "1단지 101~110, 115동" 처럼 적으면 동으로 나눔
+function subMap(c) {
+  const t = c.layout && c.layout.trim() ? c.layout : (DEFAULT_LAYOUT[c.id] || ''), out = [];
+  for (const raw of t.split(/\r?\n/)) {
+    const m = raw.replace(/#.*/, '').trim().match(/^(\S*단지)\s*[:：]?\s*(.+)$/);
+    if (!m) continue;
+    const ds = [];
+    m[2].replace(/동/g, '').split(/[,\s]+/).forEach(x => { const r = x.match(/^(\d+)\s*[~\-]\s*(\d+)$/); if (r) for (let i = +r[1]; i <= +r[2]; i++) ds.push(String(i)); else if (x) ds.push(x.toUpperCase()); });
+    out.push({ name: m[1], ds });
+  }
+  return out;
+}
+const subOf = (c, dong) => { const d = String(dong || '').replace(/^0+/, ''); const g = c ? subMap(c).find(x => x.ds.includes(d)) : null; return g ? g.name : ''; };
+const sizeKey = u => String(Math.floor(u.excl || 0)); // 59.96 → 59, 84.98 → 84 (네이버 표기처럼)
 // 타입 비교: 배치도는 보통 전용면적 타입(84A), 네이버는 공급면적 타입(112A/113E). 글자가 같고 숫자가 공급·전용 어느 쪽이든 맞으면 같은 타입
 const tLetter = t => String(t).replace(/^[\d.]+/, '');
 const tNum = t => parseFloat(t) || 0;
@@ -518,7 +532,7 @@ body.listmode .wrap{max-width:1400px}
 .ls-tbl tr.gm.gw td:first-child{border-left:4px dashed #c9a227}
 .ls-filter2{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
 .segs{display:flex;gap:6px;flex-wrap:wrap}
-.segs .seg{border-radius:20px;padding:6px 14px;font-size:13px}
+.segs .seg{border-radius:20px;padding:6px 14px;font-size:13px}.segs .seg small{opacity:.6;margin-left:2px}.segs .seg.zero{opacity:.45}
 .segs .seg.on{border-color:#16a37f;color:#16a37f;background:#e9f8f3;font-weight:700}
 .rng-card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#fff;max-width:560px;box-shadow:0 2px 6px rgba(0,0,0,.05)}
 .rng-box{margin-bottom:10px}.rng-h{display:flex;gap:6px;align-items:center;font-size:14px}.rng-h a{margin-left:auto;font-size:12px;color:var(--muted);text-decoration:none}
@@ -544,7 +558,7 @@ body.listmode .wrap{max-width:1400px}
 @media (max-width:800px){.ls-kpi{grid-template-columns:repeat(3,1fr)}}
 @media print{body.listmode .ls-paste,body.listmode .ls-top,body.listmode .ls-views,body.listmode .ls-filter,body.listmode .tabs,body.listmode header{display:none!important}}
 `;
-let mounted = false, sortBy = 'price', filt = { trade: '', who: '', size: '', q: '', period: 0, p: null, r: null };
+let mounted = false, sortBy = 'price', filt = { trade: '', who: '', size: '', q: '', period: 0, p: null, r: null, sizes: [], cxs: [], subs: [] };
 // 금액 구간 (만원). 마지막은 '최대'(상한 없음)
 const STEPS = {
   sale: { v: [0, 50000, 100000, 150000, 200000, 250000, 300000, 400000, Infinity], t: ['최소', '5억', '10억', '15억', '20억', '25억', '30억', '40억', '최대'] },
@@ -641,14 +655,16 @@ function kpiHTML(c, d, pd, cur, D) {
     <div class="up"><b>${pd ? up : '-'}</b><span>가격 올림</span></div>
     <div class="gone"><b>${pd ? D.gone.length : '-'}</b><span>사라짐 (거래 추정)</span></div></div>`;
 }
-function rowsFilter(c, list) {
+function rowsFilter(c, list, skip) { // skip: 칩 개수 셀 때 그 칩 줄만 빼고 거름
   const since = filt.period ? ymd(new Date(Date.now() - filt.period * 864e5)) : '';
   return list.filter(u => (!filt.trade || u.trade === filt.trade) &&
     (!since || (u.date && u.date >= since)) &&
     (!filt.trade || inRange(u.min, priceStep(), filt.p)) &&
     (filt.trade !== '월세' || inRange(u.rent, STEPS.rent, filt.r)) &&
     (!filt.who || (filt.who === 'ours') === isOurs(c, u)) &&
-    (!filt.size || String(Math.round(u.excl)) === filt.size) &&
+    (skip === 'sizes' || !filt.sizes.length || filt.sizes.includes(sizeKey(u))) &&
+    (skip === 'cxs' || !filt.cxs.length || filt.cxs.includes(u.cx)) &&
+    (skip === 'subs' || !filt.subs.length || filt.subs.includes(u.cx + '|' + subOf(S.cx[u.cx], u.dong))) &&
     (!filt.q || [u.dong + '동', u.type, u.dir, u.desc.join(' '), u.agencies.join(' '), noteOf(c, u).ho, noteOf(c, u).partner, noteOf(c, u).memo].join(' ').includes(filt.q)));
 }
 function sortRows(list) {
@@ -757,8 +773,17 @@ function grpHeadHTML(g, cols) {
   return `<tr class="grp ${g.strong ? 'gs' : 'gw'}"><td colspan="${cols}">${g.strong ? '🔗' : '❔'} <b>${esc(title)}</b>
     <span class="ls-note">광고 ${g.members.length}건 · ${Object.entries(tr).map(([k, v]) => `${k} ${v}`).join(' · ')}${ags.size ? ` · 중개사 ${ags.size}곳` : ''}${g.members.every(u => u.trade === '매매') && mx > mn ? ` · 가격 ${W(mn)} ~ ${W(mx)}` : ''}</span></td></tr>`;
 }
-function filterBar(all) {
-  const sizes = [...new Set(all.map(u => String(Math.round(u.excl))).filter(x => +x))].sort((a, b) => a - b);
+function filterBar(all, c) {
+  const cnt = (f, skip) => { const m = {}; rowsFilter(c, all, skip).forEach(u => { const k = f(u); if (k) m[k] = (m[k] || 0) + 1; }); return m; };
+  const sizeN = cnt(sizeKey, 'sizes'), sizes = [...new Set(all.map(sizeKey))].filter(x => +x).sort((a, b) => a - b);
+  const pyeong = k => { const ps = all.filter(u => sizeKey(u) === k && u.supply).map(u => Math.round(u.supply / 3.3058)); if (!ps.length) return ''; const lo = Math.min(...ps), hi = Math.max(...ps); return lo === hi ? `${lo}평` : `${lo}~${hi}평`; };
+  const cxN = cnt(u => u.cx, 'cxs'), cxHas = new Set(all.map(u => u.cx)), cxIds = Object.keys(S.cx).filter(id => cxHas.has(id));
+  const subK = u => { const n = subOf(S.cx[u.cx], u.dong); return n ? u.cx + '|' + n : ''; }, subN = cnt(subK, 'subs'), subs = [...new Set(all.map(subK).filter(Boolean))].sort();
+  const chip = (k, v, t, n) => `<button type="button" class="seg ${filt[k].includes(v) ? 'on' : ''}${n ? '' : ' zero'}" data-fm="${k}" data-fv="${esc(v)}">${t} <small>${n || 0}</small></button>`;
+  const allChip = (k, t) => `<button type="button" class="seg ${filt[k].length ? '' : 'on'}" data-fm="${k}" data-fv="">${t}</button>`;
+  const chips = (cxIds.length > 1 ? `<div class="segs">${allChip('cxs', '전체 단지')}${cxIds.map(id => chip('cxs', id, esc(S.cx[id].name), cxN[id])).join('')}</div>` : '') +
+    (subs.length ? `<div class="segs">${allChip('subs', '단지 전체')}${subs.map(k => { const [id, n] = k.split('|'); return chip('subs', k, (cxIds.length > 1 ? esc(S.cx[id].name) + ' ' : '') + esc(n), subN[k]); }).join('')}</div>` : '') +
+    (sizes.length > 1 ? `<div class="segs">${allChip('sizes', '전체 평형')}${sizes.map(k => chip('sizes', k, `${k}㎡${pyeong(k) ? ' · ' + pyeong(k) : ''}`, sizeN[k])).join('')}</div>` : '');
   const seg = (k, v, t) => `<button type="button" class="seg ${filt[k] === v ? 'on' : ''}" data-fk="${k}" data-fv="${v}">${t}</button>`;
   const slider = (key, st, label) => { const r = rangeOf(st, filt[key]); return `<div class="rng-box"><div class="rng-h"><b>${label}</b> <span class="rng-l" data-rl="${key}">${rangeLabel(st, filt[key])}</span> <a href="#" data-a="rngReset" data-k="${key}">↺ 초기화</a></div>
       <div class="rng"><div class="rng-track"></div><input type="range" min="0" max="${st.v.length - 1}" step="1" value="${r[0]}" data-rng="${key}" data-i="0"><input type="range" min="0" max="${st.v.length - 1}" step="1" value="${r[1]}" data-rng="${key}" data-i="1"></div>
@@ -766,13 +791,13 @@ function filterBar(all) {
   const tr = filt.trade;
   return `<div class="ls-filter2">
     <div class="segs">${seg('trade', '', '전체')}${seg('trade', '매매', '매매')}${seg('trade', '전세', '전세')}${seg('trade', '월세', '월세')}</div>
+    ${chips}
     <div class="segs">${seg('period', 0, '전체기간')}${seg('period', 7, '최근 7일')}${seg('period', 30, '최근 30일')}${seg('period', 90, '최근 3개월')}</div>
     ${tr ? `<div class="rng-card">${slider('p', priceStep(), tr === '매매' ? '매매가' : tr === '전세' ? '전세금' : '보증금')}${tr === '월세' ? slider('r', STEPS.rent, '월세') : ''}
       <div class="ls-note" style="display:flex;justify-content:space-between"><span>금액이 비어 있는 매물은 금액 필터 중에는 빠져요</span><a href="#" data-a="rngReset" data-k="all">전체 초기화</a></div></div>`
       : '<span class="ls-note">매매·전세·월세를 고르면 금액으로 거를 수 있어요</span>'}
   </div>
   <div class="ls-filter">
-      <select data-f="size"><option value="">전용 전체</option>${sizes.map(t => `<option value="${t}" ${filt.size === t ? 'selected' : ''}>${t}㎡</option>`).join('')}</select>
       <select data-f="who"><option value="">우리+타사</option><option value="ours" ${filt.who === 'ours' ? 'selected' : ''}>우리 매물</option><option value="other" ${filt.who === 'other' ? 'selected' : ''}>타사 매물</option></select>
       <input data-f="q" placeholder="검색 (동·중개사·메모)" value="${esc(filt.q)}">
       <button type="button" data-a="addMine">+ 매물 직접 등록</button>
@@ -785,7 +810,7 @@ function bookHTML(cs) {
   const th = (k, t) => `<th data-sort="${k}">${t}${sortBy === k ? ' ▾' : ''}</th>`;
   const COLS = multi ? 13 : 12;
   const ek = u => `${u.cx}::${u.k}`;
-  return filterBar(all) + `<span class="ls-note">${list.length}건 · 노란 줄 = 우리 매물 · ✎ 로 확인된 호수·공동중개·메모 입력</span></div>
+  return filterBar(all, c) + `<span class="ls-note">${list.length}건 · 노란 줄 = 우리 매물 · ✎ 로 확인된 호수·공동중개·메모 입력</span></div>
     <div class="ls-tbl"><table><tr><th>우리</th>${multi ? th('cx', '단지') : ''}${th('dong', '동')}<th>호수</th>${th('floor', '층')}${th('area', '타입 · 전용')}<th>향</th><th>거래</th>${th('price', '가격')}<th>상태</th><th>중개사</th>${th('date', '확인일')}<th>메모</th></tr>
     ${editKey === 'new' ? editRowHTML(c, null, COLS) : ''}
     ${list.map(u => {
@@ -852,7 +877,7 @@ function setHTML(c) {
   const L = layoutOf(c);
   return `<div class="card ls-set"><h3 style="margin-top:0">${esc(c.name)} 동호수 배치도</h3>
     <p class="ls-note">한 줄에 하나씩 <b>동 라인 타입 향</b>. 같은 타입·향 라인이 여러 개면 쉼표로. 향은 몰라도 됩니다.<br>
-    예) <code>307동 1호 80E 남향</code> · <code>307동 2,3호 80B 남서향</code> · <code>412 4 113E 남</code></p>
+    예) <code>307동 1호 80E 남향</code> · <code>307동 2,3호 80B 남서향</code> · <code>412 4 113E 남</code><br>1단지·2단지로 나눠 보려면 한 줄에 <code>1단지 101~108동</code> · <code>2단지 109~115, 120동</code> 처럼 적어 주세요.</p>
     <textarea id="lsLayout" spellcheck="false">${esc(c.layout && c.layout.trim() ? c.layout : (DEFAULT_LAYOUT[c.id] || ''))}</textarea>
     <div class="ls-row"><button class="primary" data-a="saveLayout" type="button">배치도 저장</button><span class="ls-note">인식된 라인 ${L.length}개</span></div>
     <h4>실거래 조회 이름</h4>
@@ -1064,6 +1089,8 @@ function bind() {
   root.addEventListener('click', async e => {
     const cx = e.target.closest('[data-cx]');
     if (cx) { S.cur = cx.dataset.cx; editKey = null; save(); render(); return; }
+    const fm = e.target.closest('[data-fm]');
+    if (fm) { const k = fm.dataset.fm, v = fm.dataset.fv; filt[k] = !v ? [] : filt[k].includes(v) ? filt[k].filter(x => x !== v) : [...filt[k], v]; render(); return; }
     const fk = e.target.closest('[data-fk]');
     if (fk) { const k = fk.dataset.fk; filt[k] = k === 'period' ? +fk.dataset.fv : fk.dataset.fv; if (k === 'trade') { filt.p = null; filt.r = null; } render(); return; }
     const v = e.target.closest('[data-view]');
