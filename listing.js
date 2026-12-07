@@ -434,7 +434,7 @@ function guessHo(u, layout) {
   if (byDir.length) c = byDir;
   const lines = [...new Set(c.map(r => r.line))].sort((a, b) => a - b);
   const ho = n => u.floor ? `${u.floor}${pad(n)}` : `${u.band || '?'}층 ○${pad(n)}`;
-  return { text: lines.map(ho).join(' / ') + '호', sure: lines.length === 1 && !!u.floor && !loose };
+  return { text: lines.map(ho).join(' / ') + '호', sure: lines.length === 1 && !!u.floor && !loose, lines };
 }
 
 // ================= 비교 =================
@@ -506,6 +506,10 @@ body.listmode .wrap{max-width:1400px}
 .ls-tbl td.memo{min-width:160px;max-width:260px;white-space:normal;font-size:12px}
 .ls-tbl .ho.ok{font-weight:700;color:#0a7d42}
 .tag.m{background:#e0f2fe;color:#075985}
+.ls-tbl tr.grp td{background:#eef2f7;font-size:13px;padding:6px 10px}
+.ls-tbl tr.grp.gw td{background:#f6f3ea}
+.ls-tbl tr.gm td:first-child{border-left:4px solid #3b6fd8}
+.ls-tbl tr.gm.gw td:first-child{border-left:4px dashed #c9a227}
 .ls-filter2{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
 .segs{display:flex;gap:6px;flex-wrap:wrap}
 .segs .seg{border-radius:20px;padding:6px 14px;font-size:13px}
@@ -678,6 +682,68 @@ function offerHTML(u) {
   const all = o.map(x => `${shortAg(x.ag)} ${W(x.p)}${x.r ? '/' + x.r : ''}`).join('\n');
   return `<div class="ls-note" style="font-weight:400;line-height:1.35" title="${esc(all)}">최저 ${esc(shortAg(lo.ag))}<br>최고 ${esc(shortAg(hi.ag))}</div>`;
 }
+// ================= 같은 집 묶기 (표시용) =================
+// 확인 호수 또는 확정 추정 호수가 같으면 '같은 집', 후보 라인이 겹치고 층이 맞으면 '같은 집일 수 있음'
+let groupOn = true;
+function identity(c, u) {
+  const uc = S.cx[u.cx] || c, n = noteOf(uc, u);
+  const ho = +String(n.ho || '').replace(/\D/g, '');
+  if (ho) return { exact: ho };
+  const g = guessHo(u, layoutOf(uc));
+  if (g.sure) return { exact: u.floor * 100 + g.lines[0] };
+  return { lines: g.lines || [], floor: u.floor || null, band: u.band, total: u.total };
+}
+const floorOk = (a, b) => {
+  if (a.floor && b.floor) return a.floor === b.floor;
+  if (a.floor && b.band) return bandFits(b.band, a.floor, b.total || a.total);
+  if (b.floor && a.band) return bandFits(a.band, b.floor, a.total || b.total);
+  return a.band && a.band === b.band;
+};
+function link(A, B) { // 'strong' | 'weak' | ''
+  const a = A.id, b = B.id;
+  if (A.u.cx !== B.u.cx || A.u.dong !== B.u.dong || !A.u.dong) return '';
+  if (a.exact && b.exact) return a.exact === b.exact ? 'strong' : '';
+  const ex = a.exact ? a : b.exact ? b : null, fz = a.exact ? b : b.exact ? a : null;
+  if (ex) {
+    const f = Math.floor(ex.exact / 100), ln = ex.exact % 100;
+    const lineOk = fz.lines.length ? fz.lines.includes(ln) : (A.u.type === B.u.type);
+    return lineOk && floorOk({ floor: f }, fz) ? 'weak' : '';
+  }
+  const lineOk = a.lines.length && b.lines.length ? a.lines.some(x => b.lines.includes(x)) : (!a.lines.length && !b.lines.length && A.u.type === B.u.type);
+  return lineOk && floorOk(a, b) ? 'weak' : '';
+}
+function groupRows(list, c) {
+  if (!groupOn) return list;
+  const N = list.map(u => ({ u, id: identity(c, u) }));
+  const par = N.map((_, i) => i), str = N.map(() => true);
+  const find = i => par[i] === i ? i : (par[i] = find(par[i]));
+  for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) {
+    const l = link(N[i], N[j]);
+    if (!l) continue;
+    const a = find(i), b = find(j);
+    if (a !== b) { par[b] = a; str[a] = str[a] && str[b] && l === 'strong'; } else if (l !== 'strong') str[a] = false;
+  }
+  const groups = new Map();
+  N.forEach((x, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(x); });
+  const out = [], seen = new Set();
+  N.forEach((x, i) => {
+    const r = find(i); if (seen.has(r)) return; seen.add(r);
+    const g = groups.get(r);
+    if (g.length === 1) { out.push(x.u); return; }
+    const strong = str[r], ex = g.find(y => y.id.exact);
+    out.push({ _grp: true, strong, members: g.map(y => y.u), dong: x.u.dong, cx: x.u.cx, ho: strong && ex ? ex.id.exact : (ex ? ex.id.exact : 0) });
+    g.forEach(y => out.push({ ...y.u, _in: strong ? 'strong' : 'weak' }));
+  });
+  return out;
+}
+function grpHeadHTML(g, cols) {
+  const tr = {}; g.members.forEach(u => { tr[u.trade] = (tr[u.trade] || 0) + 1; });
+  const ags = new Set(); g.members.forEach(u => u.agencies.forEach(a => ags.add(a)));
+  const mn = Math.min(...g.members.map(u => u.min)), mx = Math.max(...g.members.map(u => u.max || u.min));
+  const title = g.strong ? `같은 집 · ${g.dong}동 ${g.ho}호` : `같은 집일 수 있음 · ${g.dong}동${g.ho ? ` ${g.ho}호 근처` : ''}`;
+  return `<tr class="grp ${g.strong ? 'gs' : 'gw'}"><td colspan="${cols}">${g.strong ? '🔗' : '❔'} <b>${esc(title)}</b>
+    <span class="ls-note">광고 ${g.members.length}건 · ${Object.entries(tr).map(([k, v]) => `${k} ${v}`).join(' · ')}${ags.size ? ` · 중개사 ${ags.size}곳` : ''}${g.members.every(u => u.trade === '매매') && mx > mn ? ` · 가격 ${W(mn)} ~ ${W(mx)}` : ''}</span></td></tr>`;
+}
 function filterBar(all) {
   const sizes = [...new Set(all.map(u => String(Math.round(u.excl))).filter(x => +x))].sort((a, b) => a - b);
   const seg = (k, v, t) => `<button type="button" class="seg ${filt[k] === v ? 'on' : ''}" data-fk="${k}" data-fv="${v}">${t}</button>`;
@@ -696,12 +762,13 @@ function filterBar(all) {
       <select data-f="size"><option value="">전용 전체</option>${sizes.map(t => `<option value="${t}" ${filt.size === t ? 'selected' : ''}>${t}㎡</option>`).join('')}</select>
       <select data-f="who"><option value="">우리+타사</option><option value="ours" ${filt.who === 'ours' ? 'selected' : ''}>우리 매물</option><option value="other" ${filt.who === 'other' ? 'selected' : ''}>타사 매물</option></select>
       <input data-f="q" placeholder="검색 (동·중개사·메모)" value="${esc(filt.q)}">
-      <button type="button" data-a="addMine">+ 매물 직접 등록</button>`;
+      <button type="button" data-a="addMine">+ 매물 직접 등록</button>
+      <label class="ls-note" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-a2="group" ${groupOn ? 'checked' : ''} style="width:auto"> 같은 집 묶어 보기</label>`;
 }
 function bookHTML(cs) {
   const multi = cs.length > 1, c = cs[0];
   const all = gather(cs);
-  const list = sortRows(rowsFilter(c, all));
+  const list = groupRows(sortRows(rowsFilter(c, all)), c);
   const th = (k, t) => `<th data-sort="${k}">${t}${sortBy === k ? ' ▾' : ''}</th>`;
   const COLS = multi ? 13 : 12;
   const ek = u => `${u.cx}::${u.k}`;
@@ -709,6 +776,7 @@ function bookHTML(cs) {
     <div class="ls-tbl"><table><tr><th>우리</th>${multi ? th('cx', '단지') : ''}${th('dong', '동')}<th>호수</th>${th('floor', '층')}${th('area', '타입 · 전용')}<th>향</th><th>거래</th>${th('price', '가격')}<th>상태</th><th>중개사</th>${th('date', '확인일')}<th>메모</th></tr>
     ${editKey === 'new' ? editRowHTML(c, null, COLS) : ''}
     ${list.map(u => {
+      if (u._grp) return grpHeadHTML(u, COLS);
       const uc = S.cx[u.cx] || c, L = layoutOf(uc);
       const g = guessHo(u, L), from = u._from, n = noteOf(uc, u);
       const st = (u.manual ? '<span class="tag m">직접 등록</span>' : '') + (u._new ? '<span class="tag n">신규</span>' : '') +
@@ -723,7 +791,7 @@ function bookHTML(cs) {
       const cnt = Math.max(u.count, agList.length);
       const agShort = agList.length ? agList[0] + (cnt > 1 ? ` 외 ${cnt - 1}곳` : '') : (cnt > 1 ? `${cnt}곳` : '');
       const memo = [n.partner && `🤝 ${n.partner}`, n.memo].filter(Boolean).join(' · ');
-      const row = `<tr class="${isOurs(uc, u) ? 'ours' : ''}"><td><input type="checkbox" data-our="${esc(ek(u))}" ${isOurs(uc, u) ? 'checked' : ''} ${u.ours || u.manual ? 'disabled title="우리 매물"' : ''}></td>
+      const row = `<tr class="${isOurs(uc, u) ? 'ours' : ''}${u._in ? ' gm' + (u._in === 'strong' ? ' gs' : ' gw') : ''}"><td><input type="checkbox" data-our="${esc(ek(u))}" ${isOurs(uc, u) ? 'checked' : ''} ${u.ours || u.manual ? 'disabled title="우리 매물"' : ''}></td>
         ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${u.dong ? esc(u.dong) + '동' : '-'}</td>${hoCell}<td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
         <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b>${offerHTML(u)}</td><td>${st}</td>
         <td class="ag" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td>${u.date ? u.date.slice(5) : ''}</td>
@@ -961,6 +1029,7 @@ function bind() {
     const o = e.target.getAttribute('data-our');
     if (o != null) { const p = o.indexOf('::'), c = S.cx[o.slice(0, p)] || CX(), k = o.slice(p + 2); if (e.target.checked) c.ours[k] = true; else delete c.ours[k]; save(); render(); return; }
     if (e.target.dataset.rng) { render(); return; }
+    if (e.target.dataset.a2 === 'group') { groupOn = e.target.checked; render(); return; }
     if (e.target.id === 'lsDate') { S.date = e.target.value || today(); render(); return; }
     const f = e.target.getAttribute('data-f');
     if (f && f !== 'q') { filt[f] = e.target.value; render(); }
