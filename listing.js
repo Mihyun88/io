@@ -445,13 +445,14 @@ function diff(prev, cur) {
 
 // ================= 상태 =================
 let S;
-function blankCx(c) { return { ...c, aliases: '', layout: '', snaps: {}, ours: {}, deals: {} }; }
+function blankCx(c) { return { ...c, aliases: '', layout: '', snaps: {}, ours: {}, deals: {}, notes: {}, manual: [] }; }
 function load() {
   let o = null;
   try { o = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) {}
   S = o && o.cx ? o : { cur: DEFAULT_CX[0].id, date: today(), view: 'book', cx: {} };
   for (const c of DEFAULT_CX) if (!S.cx[c.id]) S.cx[c.id] = blankCx(c);
-  if (!S.cx[S.cur]) S.cur = Object.keys(S.cx)[0];
+  for (const c of Object.values(S.cx)) { c.notes = c.notes || {}; c.manual = c.manual || []; }
+  if (!S.cx[S.cur] && S.cur !== ALL) S.cur = Object.keys(S.cx)[0];
   S.date = today();
 }
 function save() {
@@ -462,7 +463,9 @@ function save() {
   }
   try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { msg('브라우저 저장 공간이 부족합니다. 서버 저장을 써 주세요.'); }
 }
-const CX = () => S.cx[S.cur];
+const ALL = 'all';
+const isAll = () => S.cur === ALL;
+const CX = () => S.cx[S.cur] || Object.values(S.cx)[0];
 const dates = c => Object.keys(c.snaps).sort();
 const prevDate = (c, d) => dates(c).filter(x => x < d).pop();
 const layoutOf = c => parseLayout(c.layout && c.layout.trim() ? c.layout : (DEFAULT_LAYOUT[c.id] || ''));
@@ -492,6 +495,28 @@ body.listmode .wrap{max-width:1400px}
 .ls-tbl .clip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ls-tbl .more{color:var(--muted);font-size:11px;white-space:nowrap}
 .ls-tbl table td{vertical-align:middle}
+.ls-tbl tr.edit td{background:#f3f7ff;padding:10px}
+.ls-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center;white-space:normal}
+.ls-edit input,.ls-edit select{padding:6px 8px;font-size:13px}
+.ls-edit textarea{flex:1 1 320px;min-width:260px;padding:6px 8px;font-size:13px;font-family:inherit;border:1px solid var(--line);border-radius:8px}
+.ls-tbl .pen{border:0;background:none;padding:0 4px;cursor:pointer;font-size:14px}
+.ls-tbl td.memo{min-width:160px;max-width:260px;white-space:normal;font-size:12px}
+.ls-tbl .ho.ok{font-weight:700;color:#0a7d42}
+.tag.m{background:#e0f2fe;color:#075985}
+.ls-filter2{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
+.segs{display:flex;gap:6px;flex-wrap:wrap}
+.segs .seg{border-radius:20px;padding:6px 14px;font-size:13px}
+.segs .seg.on{border-color:#16a37f;color:#16a37f;background:#e9f8f3;font-weight:700}
+.rng-card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#fff;max-width:560px;box-shadow:0 2px 6px rgba(0,0,0,.05)}
+.rng-box{margin-bottom:10px}.rng-h{display:flex;gap:6px;align-items:center;font-size:14px}.rng-h a{margin-left:auto;font-size:12px;color:var(--muted);text-decoration:none}
+.rng-l{color:#16a37f;font-weight:700}
+.rng{position:relative;height:28px}
+.rng-track{position:absolute;left:10px;right:10px;top:12px;height:4px;background:#16a37f;border-radius:2px}
+.rng input{position:absolute;left:0;top:0;width:100%;height:28px;margin:0;padding:0;border:0;background:none;-webkit-appearance:none;appearance:none;pointer-events:none}
+.rng input::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid #16a37f;pointer-events:auto;cursor:pointer}
+.rng input::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #16a37f;pointer-events:auto;cursor:pointer}
+.rng input::-webkit-slider-runnable-track{background:none}
+.rng-t{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:2px}
 .ls-tbl table th{position:sticky;top:0;cursor:pointer}
 .ls-tbl tr.ours td{background:#fff8e6}
 .ls-tbl td.r{text-align:right;font-variant-numeric:tabular-nums}
@@ -506,7 +531,17 @@ body.listmode .wrap{max-width:1400px}
 @media (max-width:800px){.ls-kpi{grid-template-columns:repeat(3,1fr)}}
 @media print{body.listmode .ls-paste,body.listmode .ls-top,body.listmode .ls-views,body.listmode .ls-filter,body.listmode .tabs,body.listmode header{display:none!important}}
 `;
-let mounted = false, sortBy = 'price', filt = { trade: '', who: '', size: '', q: '' };
+let mounted = false, sortBy = 'price', filt = { trade: '', who: '', size: '', q: '', period: 0, p: null, r: null };
+// 금액 구간 (만원). 마지막은 '최대'(상한 없음)
+const STEPS = {
+  sale: { v: [0, 50000, 100000, 150000, 200000, 250000, 300000, 400000, Infinity], t: ['최소', '5억', '10억', '15억', '20억', '25억', '30억', '40억', '최대'] },
+  dep: { v: [0, 3000, 5000, 10000, 20000, 30000, 50000, 70000, 100000, 150000, Infinity], t: ['최소', '3천만', '5천만', '1억', '2억', '3억', '5억', '7억', '10억', '15억', '최대'] },
+  rent: { v: [0, 50, 100, 150, 200, 300, 500, Infinity], t: ['최소', '50만', '100만', '150만', '200만', '300만', '500만', '최대'] }
+};
+const priceStep = () => filt.trade === '매매' ? STEPS.sale : STEPS.dep;
+const rangeOf = (st, r) => r || [0, st.v.length - 1];
+const rangeLabel = (st, r) => { r = rangeOf(st, r); return r[0] === 0 && r[1] === st.v.length - 1 ? '전체' : `${st.t[r[0]]} ~ ${st.t[r[1]]}`; };
+const inRange = (val, st, r) => { if (!r) return true; if (!val) return false; return val >= st.v[r[0]] && val <= st.v[r[1]]; };
 function show() {
   if (!mounted) {
     mounted = true; load();
@@ -532,11 +567,12 @@ function show() {
 }
 function render() {
   const c = CX();
-  $l('lsCx').innerHTML = Object.values(S.cx).map(x => `<button type="button" class="cx ${x.id === S.cur ? 'on' : ''}" data-cx="${x.id}">${esc(x.name)} <small>${dates(x).length ? dates(x).slice(-1)[0].slice(5) : ''}</small></button>`).join('') +
+  $l('lsCx').innerHTML = `<button type="button" class="cx ${isAll() ? 'on' : ''}" data-cx="${ALL}">전체</button>` + Object.values(S.cx).map(x => `<button type="button" class="cx ${x.id === S.cur ? 'on' : ''}" data-cx="${x.id}">${esc(x.name)} <small>${dates(x).length ? dates(x).slice(-1)[0].slice(5) : ''}</small></button>`).join('') +
     `<button type="button" data-a="addCx">+ 단지 추가</button>`;
   $l('lsDate').value = S.date;
   const ds = dates(c);
   const d = c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop();
+  if (isAll()) { $l('lsBody').innerHTML = allHTML(); return; }
   const views = [['book', '매물장'], ['chg', '변동'], ['gone', '거래 추정'], ['set', '동호수 배치도']];
   let h = `<div class="ls-views">${views.map(([k, t]) => `<button type="button" data-view="${k}" class="${S.view === k ? 'on' : ''}">${t}</button>`).join('')}
     <span class="ls-note" style="align-self:center;margin-left:8px">${esc(c.name)} · 저장된 날짜 ${ds.length}일${ds.length ? ` (${ds[0]} ~ ${ds[ds.length - 1]})` : ''}</span></div>`;
@@ -545,13 +581,40 @@ function render() {
   else {
     const cur = c.snaps[d], pd = prevDate(c, d), D = diff(pd ? c.snaps[pd] : null, cur);
     h += kpiHTML(c, d, pd, cur, D);
-    if (S.view === 'book') h += bookHTML(c, d, cur, pd ? D : null);
+    if (S.view === 'book') h += bookHTML([c]);
     if (S.view === 'chg') h += chgHTML(c, d, pd, D);
     if (S.view === 'gone') h += goneHTML(c);
   }
   $l('lsBody').innerHTML = h;
 }
-const isOurs = (c, u) => u.ours || !!c.ours[u.k];
+const cxOf = (c, u) => (u && u.cx && S.cx[u.cx]) || c;
+const isOurs = (c, u) => u.ours || u.manual || !!cxOf(c, u).ours[u.k];
+// 매물별 메모: 확인된 호수·공동중개 부동산·메모 (날짜가 바뀌어도 같은 매물이면 이어짐)
+const noteOf = (c, u) => (u.manual ? u : cxOf(c, u).notes[u.k]) || {};
+const floorFromHo = ho => { const m = String(ho || '').replace(/\D/g, '').match(/^(\d{1,2})(\d{2})$/); return m ? +m[1] : null; };
+// 직접 등록한 매물 → 표에 넣을 모양
+const manualUnits = c => c.manual.map(m => ({ k: 'm|' + m.id, cx: c.id, manual: true, id: m.id, cxName: c.name, trade: m.trade || '매매', dong: String(m.dong || '').replace(/동$/, '').toUpperCase(),
+  type: m.type || '', supply: 0, excl: +m.excl || 0, dir: (m.dir || '').replace(/향$/, ''), floor: floorFromHo(m.ho), band: '', total: '', min: man(m.price), max: man(m.price), rent: +String(m.rent || '').replace(/\D/g, '') || 0,
+  agencies: [], count: 1, ads: 0, desc: [], urls: [], date: m.at || '', owner: false, ours: true, guess: false, ho: m.ho, partner: m.partner, memo: m.memo }));
+let editKey = null;
+function editRowHTML(c, u, cols) {
+  const n = u ? noteOf(c, u) : {};
+  const man = !u || u.manual, m = u && u.manual ? c.manual.find(x => x.id === u.id) || {} : {};
+  const inp = (k, ph, v, w) => `<input data-e="${k}" placeholder="${ph}" value="${esc(v ?? '')}" style="width:${w || 110}px">`;
+  return `<tr class="edit"><td colspan="${cols}"><div class="ls-edit">
+    ${man ? `<b>${u ? '직접 등록 매물 고치기' : '매물 직접 등록'}</b>
+      ${!u && isAll() ? `<select data-e="cx">${Object.values(S.cx).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>` : ''}
+      ${inp('dong', '동 (예: 105)', m.dong, 80)}${inp('ho', '호수 (예: 1203)', m.ho, 100)}
+      <select data-e="trade">${['매매', '전세', '월세'].map(t => `<option ${(m.trade || '매매') === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      ${inp('price', '가격 (예: 25억 5000 / 보증금)', m.price, 170)}${inp('rent', '월세 (만원)', m.rent, 80)}
+      ${inp('type', '타입 (예: 84A)', m.type, 90)}${inp('excl', '전용㎡', m.excl, 70)}${inp('dir', '향', m.dir, 60)}<br>`
+    : `<b>${esc(u.dong)}동 ${esc(u.type)} ${esc(u.dir)} ${u.trade} ${priceText(u)}</b> ${inp('ho', '확인된 호수 (예: 1203)', n.ho, 140)}`}
+    ${inp('partner', '공동중개 부동산·연락처', n.partner, 220)}
+    <textarea data-e="memo" placeholder="메모 (집주인 사정, 입주일, 공동중개 조건 등)" rows="2">${esc(n.memo || '')}</textarea>
+    <span class="ls-edit-btn"><button class="primary" type="button" data-a="noteSave">저장</button>
+    ${u ? `<button type="button" data-a="noteDel">${u.manual ? '이 매물 삭제' : '메모 지우기'}</button>` : ''}
+    <button type="button" data-a="noteCancel">취소</button></span></div></td></tr>`;
+}
 function kpiHTML(c, d, pd, cur, D) {
   const ours = cur.filter(u => isOurs(c, u)).length;
   const dn = D.moved.filter(x => x.u.min < x.from).length, up = D.moved.length - dn;
@@ -564,48 +627,98 @@ function kpiHTML(c, d, pd, cur, D) {
     <div class="gone"><b>${pd ? D.gone.length : '-'}</b><span>사라짐 (거래 추정)</span></div></div>`;
 }
 function rowsFilter(c, list) {
+  const since = filt.period ? ymd(new Date(Date.now() - filt.period * 864e5)) : '';
   return list.filter(u => (!filt.trade || u.trade === filt.trade) &&
+    (!since || (u.date && u.date >= since)) &&
+    (!filt.trade || inRange(u.min, priceStep(), filt.p)) &&
+    (filt.trade !== '월세' || inRange(u.rent, STEPS.rent, filt.r)) &&
     (!filt.who || (filt.who === 'ours') === isOurs(c, u)) &&
     (!filt.size || String(Math.round(u.excl)) === filt.size) &&
-    (!filt.q || [u.dong + '동', u.type, u.dir, u.desc.join(' '), u.agencies.join(' ')].join(' ').includes(filt.q)));
+    (!filt.q || [u.dong + '동', u.type, u.dir, u.desc.join(' '), u.agencies.join(' '), noteOf(c, u).ho, noteOf(c, u).partner, noteOf(c, u).memo].join(' ').includes(filt.q)));
 }
 function sortRows(list) {
-  const k = { price: u => u.min, dong: u => parseInt(u.dong.replace(/\D/g, '')) * 1000 + (u.floor || 0), area: u => u.excl * 1e6 + u.min, floor: u => u.floor || ({ 저: 2, 중: 10, 고: 20 }[u.band] || 0), date: u => -(+u.date.replace(/-/g, '') || 0) }[sortBy] || (u => u.min);
+  const cxi = id => Object.keys(S.cx).indexOf(id);
+  const k = { cx: u => cxi(u.cx) * 1e9 + u.min, price: u => u.min, dong: u => parseInt(u.dong.replace(/\D/g, '')) * 1000 + (u.floor || 0), area: u => u.excl * 1e6 + u.min, floor: u => u.floor || ({ 저: 2, 중: 10, 고: 20 }[u.band] || 0), date: u => -(+u.date.replace(/-/g, '') || 0) }[sortBy] || (u => u.min);
   return list.slice().sort((a, b) => k(a) - k(b) || a.min - b.min);
 }
-function bookHTML(c, d, cur, D) {
-  const L = layoutOf(c);
-  const addK = new Set(D ? D.added.map(u => u.k) : []), mv = new Map(D ? D.moved.map(x => [x.u.k, x.from]) : []);
-  const trades = [...new Set(cur.map(u => u.trade))], sizes = [...new Set(cur.map(u => String(Math.round(u.excl))))].sort((a, b) => a - b);
-  const list = sortRows(rowsFilter(c, cur));
-  const th = (k, t) => `<th data-sort="${k}">${t}${sortBy === k ? ' ▾' : ''}</th>`;
-  return `<div class="ls-filter">
-      <select data-f="trade"><option value="">거래 전체</option>${trades.map(t => `<option ${filt.trade === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+// 한 단지 또는 여러 단지(전체)의 최신 자료를 모아 표 한 개로
+function gather(cs) {
+  const out = [];
+  for (const c of cs) {
+    const ds = dates(c), d = c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop();
+    const cur = d ? c.snaps[d] : [], pd = d && prevDate(c, d), D = pd ? diff(c.snaps[pd], cur) : null;
+    const addK = new Set(D ? D.added.map(u => u.k) : []), mv = new Map(D ? D.moved.map(x => [x.u.k, x.from]) : []);
+    cur.forEach(u => out.push({ ...u, cx: c.id, cxName: c.name, _new: addK.has(u.k), _from: mv.get(u.k) }));
+    manualUnits(c).forEach(u => out.push(u));
+  }
+  return out;
+}
+function allHTML() {
+  const cs = Object.values(S.cx), all = gather(cs);
+  if (!all.length) return `<div class="card ls-note">아직 매물이 없습니다. 단지별로 네이버 매물 목록을 붙여넣어 주세요.</div>`;
+  const by = t => all.filter(u => u.trade === t).length;
+  return `<div class="ls-kpi">
+    <div><b>${all.length}</b><span>전체 매물 (${cs.filter(c => dates(c).length).length}개 단지)</span></div>
+    <div><b>${all.filter(u => isOurs(null, u)).length}</b><span>우리 매물</span></div>
+    <div><b>${by('매매')}</b><span>매매</span></div><div><b>${by('전세')}</b><span>전세</span></div><div><b>${by('월세')}</b><span>월세</span></div>
+    <div class="new"><b>${all.filter(u => u._new).length}</b><span>오늘 신규</span></div></div>` + bookHTML(cs);
+}
+function filterBar(all) {
+  const sizes = [...new Set(all.map(u => String(Math.round(u.excl))).filter(x => +x))].sort((a, b) => a - b);
+  const seg = (k, v, t) => `<button type="button" class="seg ${filt[k] === v ? 'on' : ''}" data-fk="${k}" data-fv="${v}">${t}</button>`;
+  const slider = (key, st, label) => { const r = rangeOf(st, filt[key]); return `<div class="rng-box"><div class="rng-h"><b>${label}</b> <span class="rng-l" data-rl="${key}">${rangeLabel(st, filt[key])}</span> <a href="#" data-a="rngReset" data-k="${key}">↺ 초기화</a></div>
+      <div class="rng"><div class="rng-track"></div><input type="range" min="0" max="${st.v.length - 1}" step="1" value="${r[0]}" data-rng="${key}" data-i="0"><input type="range" min="0" max="${st.v.length - 1}" step="1" value="${r[1]}" data-rng="${key}" data-i="1"></div>
+      <div class="rng-t">${st.t.map(t => `<span>${t}</span>`).join('')}</div></div>`; };
+  const tr = filt.trade;
+  return `<div class="ls-filter2">
+    <div class="segs">${seg('trade', '', '전체')}${seg('trade', '매매', '매매')}${seg('trade', '전세', '전세')}${seg('trade', '월세', '월세')}</div>
+    <div class="segs">${seg('period', 0, '전체기간')}${seg('period', 7, '최근 7일')}${seg('period', 30, '최근 30일')}${seg('period', 90, '최근 3개월')}</div>
+    ${tr ? `<div class="rng-card">${slider('p', priceStep(), tr === '매매' ? '매매가' : tr === '전세' ? '전세금' : '보증금')}${tr === '월세' ? slider('r', STEPS.rent, '월세') : ''}
+      <div class="ls-note" style="display:flex;justify-content:space-between"><span>금액이 비어 있는 매물은 금액 필터 중에는 빠져요</span><a href="#" data-a="rngReset" data-k="all">전체 초기화</a></div></div>`
+      : '<span class="ls-note">매매·전세·월세를 고르면 금액으로 거를 수 있어요</span>'}
+  </div>
+  <div class="ls-filter">
       <select data-f="size"><option value="">전용 전체</option>${sizes.map(t => `<option value="${t}" ${filt.size === t ? 'selected' : ''}>${t}㎡</option>`).join('')}</select>
       <select data-f="who"><option value="">우리+타사</option><option value="ours" ${filt.who === 'ours' ? 'selected' : ''}>우리 매물</option><option value="other" ${filt.who === 'other' ? 'selected' : ''}>타사 매물</option></select>
-      <input data-f="q" placeholder="검색 (동·특징·중개사)" value="${esc(filt.q)}">
-      <span class="ls-note">${list.length}건 · 노란 줄 = 우리 매물 · 체크하면 우리 매물로 표시</span></div>
-    <div class="ls-tbl"><table><tr><th>우리</th>${th('dong', '동')}<th>호수 추정</th>${th('floor', '층')}${th('area', '타입 · 전용')}<th>향</th><th>거래</th>${th('price', '가격')}<th>상태</th><th>중개사</th>${th('date', '확인일')}<th>특징</th></tr>
+      <input data-f="q" placeholder="검색 (동·특징·중개사·메모)" value="${esc(filt.q)}">
+      <button type="button" data-a="addMine">+ 매물 직접 등록</button>`;
+}
+function bookHTML(cs) {
+  const multi = cs.length > 1, c = cs[0];
+  const all = gather(cs);
+  const list = sortRows(rowsFilter(c, all));
+  const th = (k, t) => `<th data-sort="${k}">${t}${sortBy === k ? ' ▾' : ''}</th>`;
+  const COLS = multi ? 14 : 13;
+  const ek = u => `${u.cx}::${u.k}`;
+  return filterBar(all) + `<span class="ls-note">${list.length}건 · 노란 줄 = 우리 매물 · ✎ 로 확인된 호수·공동중개·메모 입력</span></div>
+    <div class="ls-tbl"><table><tr><th>우리</th>${multi ? th('cx', '단지') : ''}${th('dong', '동')}<th>호수</th>${th('floor', '층')}${th('area', '타입 · 전용')}<th>향</th><th>거래</th>${th('price', '가격')}<th>상태</th><th>중개사</th>${th('date', '확인일')}<th>특징</th><th>메모</th></tr>
+    ${editKey === 'new' ? editRowHTML(c, null, COLS) : ''}
     ${list.map(u => {
-      const g = guessHo(u, L), from = mv.get(u.k);
-      const st = (addK.has(u.k) ? '<span class="tag n">신규</span>' : '') +
+      const uc = S.cx[u.cx] || c, L = layoutOf(uc);
+      const g = guessHo(u, L), from = u._from, n = noteOf(uc, u);
+      const st = (u.manual ? '<span class="tag m">직접 등록</span>' : '') + (u._new ? '<span class="tag n">신규</span>' : '') +
         (from != null ? `<span class="tag ${u.min < from ? 'dn' : 'u'}">${u.min < from ? '▼' : '▲'} ${W(Math.abs(u.min - from))}</span>` : '') +
         (u.owner ? '<span class="tag h">집주인 확인</span>' : '');
-      const fl = u.floor ? `${u.floor}/${u.total}층` : `${u.band}/${u.total}층`;
-      const ag = isOurs(c, u) ? '<span class="tag o">우리</span>' : '';
+      const nf = floorFromHo(n.ho);
+      const fl = u.floor ? `${u.floor}${u.total ? '/' + u.total : ''}층` : nf ? `${nf}${u.total ? '/' + u.total : ''}층` : `${u.band}/${u.total}층`;
+      const hoCell = n.ho ? `<td class="ho ok" title="확인된 호수">✔ ${esc(String(n.ho).replace(/호$/, ''))}호</td>` : `<td class="ho ${g.sure ? 'sure' : 'maybe'}">${esc(g.text)}</td>`;
+      const ag = isOurs(uc, u) ? '<span class="tag o">우리</span>' : '';
       const agList = u.agencies.map(a => a.replace(/공인중개사사무소|부동산중개법인|공인중개사/g, '').trim());
       const agTxt = agList.join(', ');
-      const n = Math.max(u.count, agList.length);
-      const agShort = agList.length ? agList[0] + (n > 1 ? ` 외 ${n - 1}곳` : '') : (n > 1 ? `${n}곳` : '');
-      return `<tr class="${isOurs(c, u) ? 'ours' : ''}"><td><input type="checkbox" data-our="${esc(u.k)}" ${isOurs(c, u) ? 'checked' : ''} ${u.ours ? 'disabled title="네이버에 우리 사무소 이름으로 올라간 매물"' : ''}></td>
-        <td>${u.dong ? esc(u.dong) + '동' : '-'}</td><td class="ho ${g.sure ? 'sure' : 'maybe'}">${esc(g.text)}</td><td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
-        <td>${esc(u.type)} · ${u.excl}㎡</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b></td><td>${st}</td>
+      const cnt = Math.max(u.count, agList.length);
+      const agShort = agList.length ? agList[0] + (cnt > 1 ? ` 외 ${cnt - 1}곳` : '') : (cnt > 1 ? `${cnt}곳` : '');
+      const memo = [n.partner && `🤝 ${n.partner}`, n.memo].filter(Boolean).join(' · ');
+      const row = `<tr class="${isOurs(uc, u) ? 'ours' : ''}"><td><input type="checkbox" data-our="${esc(ek(u))}" ${isOurs(uc, u) ? 'checked' : ''} ${u.ours || u.manual ? 'disabled title="우리 매물"' : ''}></td>
+        ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${u.dong ? esc(u.dong) + '동' : '-'}</td>${hoCell}<td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
+        <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b></td><td>${st}</td>
         <td class="ag" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td>${u.date ? u.date.slice(5) : ''}</td>
-        <td class="d" title="${esc(u.desc.join('\n'))}"><div class="clip">${esc(u.desc[0] || '')}</div>${u.desc.length > 1 ? `<span class="more">설명 ${u.desc.length}개 · 마우스 올리면 전체</span> ` : ''}${u.urls.length ? `<a href="https://fin.land.naver.com/articles/${u.urls[0]}" target="_blank" rel="noopener">보기</a>` : ''}</td></tr>`;
+        <td class="d" title="${esc(u.desc.join('\n'))}"><div class="clip">${esc(u.desc[0] || '')}</div>${u.desc.length > 1 ? `<span class="more">설명 ${u.desc.length}개 · 마우스 올리면 전체</span>` : ''}</td>
+        <td class="memo" title="${esc(memo)}"><button type="button" class="pen" data-edit="${esc(ek(u))}" title="호수·공동중개·메모 입력">✎</button><span class="clip" style="display:inline">${esc(memo)}</span></td></tr>`;
+      return row + (editKey === ek(u) ? editRowHTML(uc, u, COLS) : '');
     }).join('')}</table></div>
-    ${L.length ? '' : `<p class="ls-note">호수 추정을 보려면 「동호수 배치도」에 동·라인·타입·향을 넣어 주세요.</p>`}`;
+    ${multi || layoutOf(c).length ? '' : `<p class="ls-note">호수 추정을 보려면 「동호수 배치도」에 동·라인·타입·향을 넣어 주세요.</p>`}`;
 }
-const unitLabel = (u, L) => { const g = guessHo(u, L); return `${u.dong ? u.dong + '동 ' : ''}${g.text || (u.floor ? u.floor + '층' : u.band + '층')} · ${u.type}(${u.excl}㎡) ${u.dir} · ${u.trade} ${priceText(u)}`; };
+const unitLabel = (u, L) => { const n = S && S.cx[S.cur] ? noteOf(S.cx[S.cur], u) : {}; const g = n.ho ? { text: String(n.ho).replace(/호$/, '') + '호(확인)' } : guessHo(u, L); return `${u.dong ? u.dong + '동 ' : ''}${g.text || (u.floor ? u.floor + '층' : u.band + '층')} · ${u.type}(${u.excl}㎡) ${u.dir} · ${u.trade} ${priceText(u)}`; };
 function chgHTML(c, d, pd, D) {
   if (!pd) return `<div class="card ls-note">비교할 이전 날짜가 없습니다. 내일 다시 붙여넣으면 ${d} 와 비교해 보여 드려요.</div>`;
   const L = layoutOf(c);
@@ -699,7 +812,7 @@ async function srvSave() {
   const u = await GS_FB.login(), c = CX(), fs = window.firebase.firestore(), ts = window.firebase.firestore.FieldValue.serverTimestamp();
   const ds = dates(c);
   for (const d of ds) await fs.collection(COL).doc(docId(c, d)).set({ cx: c.id, kind: 'snap', date: d, data: JSON.stringify(c.snaps[d]), updatedAt: ts, by: u.email });
-  const cfg = { id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals };
+  const cfg = { id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals, notes: c.notes, manual: c.manual };
   await fs.collection(COL).doc(`${c.id}__cfg`).set({ cx: c.id, kind: 'cfg', data: JSON.stringify(cfg), updatedAt: ts, by: u.email });
   msg(`서버에 저장했습니다 (${c.name} · ${ds.length}일치)`);
 }
@@ -714,7 +827,8 @@ async function srvLoad() {
     if (x.kind === 'cfg') {
       const cfg = JSON.parse(x.data);
       const c = S.cx[cfg.id] || (S.cx[cfg.id] = blankCx(cfg));
-      Object.assign(c, { name: cfg.name, lawd: cfg.lawd, aliases: cfg.aliases || '', layout: cfg.layout || '', ours: { ...cfg.ours, ...c.ours }, deals: { ...cfg.deals, ...c.deals } });
+      Object.assign(c, { name: cfg.name, lawd: cfg.lawd, aliases: cfg.aliases || '', layout: cfg.layout || '', ours: { ...cfg.ours, ...c.ours }, deals: { ...cfg.deals, ...c.deals }, notes: { ...(cfg.notes || {}), ...(c.notes || {}) },
+        manual: (c.manual || []).concat((cfg.manual || []).filter(m => !(c.manual || []).some(x => x.id === m.id))) });
     }
   });
   q.docs.forEach(doc => {
@@ -731,8 +845,8 @@ function csv() {
   if (!d) { msg('저장할 매물이 없습니다'); return; }
   const L = layoutOf(c), cur = sortRows(rowsFilter(c, c.snaps[d]));
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['구분', '동', '호수 추정', '층', '총층', '타입', '전용㎡', '향', '거래', '가격(만원)', '최고가(만원)', '월세', '중개사수', '중개사', '확인일', '특징']];
-  cur.forEach(u => rows.push([isOurs(c, u) ? '우리' : '타사', u.dong, guessHo(u, L).text, u.floor || u.band, u.total, u.type, u.excl, u.dir, u.trade, u.min, u.max, u.rent || '', u.count, u.agencies.join(' / '), u.date, u.desc.join(' / ')]));
+  const rows = [['구분', '동', '호수(확인)', '호수 추정', '층', '총층', '타입', '전용㎡', '향', '거래', '가격(만원)', '최고가(만원)', '월세', '중개사수', '중개사', '확인일', '특징', '공동중개', '메모']];
+  cur.concat(manualUnits(c)).forEach(u => { const n = noteOf(c, u); rows.push([u.manual ? '우리(직접)' : isOurs(c, u) ? '우리' : '타사', u.dong, n.ho || '', guessHo(u, L).text, u.floor || floorFromHo(n.ho) || u.band, u.total, u.type, u.excl, u.dir, u.trade, u.min, u.max, u.rent || '', u.count, u.agencies.join(' / '), u.date, u.desc.join(' / '), n.partner || '', n.memo || '']); });
   const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `매물장_${c.name}_${d}.csv`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -766,16 +880,48 @@ function bind() {
   const root = $l('tabList');
   root.addEventListener('click', async e => {
     const cx = e.target.closest('[data-cx]');
-    if (cx) { S.cur = cx.dataset.cx; save(); render(); return; }
+    if (cx) { S.cur = cx.dataset.cx; editKey = null; save(); render(); return; }
+    const fk = e.target.closest('[data-fk]');
+    if (fk) { const k = fk.dataset.fk; filt[k] = k === 'period' ? +fk.dataset.fv : fk.dataset.fv; if (k === 'trade') { filt.p = null; filt.r = null; } render(); return; }
     const v = e.target.closest('[data-view]');
     if (v) { S.view = v.dataset.view; save(); render(); return; }
+    const ed = e.target.closest('[data-edit]');
+    if (ed) { editKey = editKey === ed.dataset.edit ? null : ed.dataset.edit; render(); return; }
     const so = e.target.closest('[data-sort]');
     if (so) { sortBy = so.dataset.sort; render(); return; }
     const b = e.target.closest('[data-a]');
     if (!b) return;
-    const a = b.dataset.a, c = CX();
+    const a = b.dataset.a;
+    let c = CX();
     try {
       if (a === 'parse') doParse();
+      if (a === 'rngReset') { e.preventDefault(); if (b.dataset.k === 'all' || b.dataset.k === 'p') filt.p = null; if (b.dataset.k === 'all' || b.dataset.k === 'r') filt.r = null; render(); return; }
+      if (a === 'addMine') { editKey = editKey === 'new' ? null : 'new'; render(); }
+      if (a === 'noteCancel') { editKey = null; render(); }
+      if (a === 'noteSave' || a === 'noteDel') {
+        const box = b.closest('.ls-edit'), v = k => { const el = box.querySelector(`[data-e="${k}"]`); return el ? el.value.trim() : ''; };
+        const now = today();
+        let key = editKey;
+        if (editKey === 'new') { if (isAll()) c = S.cx[v('cx')] || c; }
+        else { const p = editKey.indexOf('::'); c = S.cx[editKey.slice(0, p)] || c; key = editKey.slice(p + 2); }
+        if (key === 'new' || key.startsWith('m|')) {
+          const id = key === 'new' ? 'm' + Date.now().toString(36) : key.slice(2);
+          const i = c.manual.findIndex(x => x.id === id);
+          if (a === 'noteDel') { if (i >= 0 && confirm('직접 등록한 이 매물을 지울까요?')) c.manual.splice(i, 1); else return; }
+          else {
+            if (!v('dong') || !v('price')) { alert('동과 가격은 꼭 넣어 주세요'); return; }
+            const m = { id, dong: v('dong'), ho: v('ho'), trade: v('trade'), price: v('price'), rent: v('rent'), type: v('type').toUpperCase(), excl: v('excl'), dir: v('dir'), partner: v('partner'), memo: v('memo'), at: (i >= 0 && c.manual[i].at) || now };
+            if (i >= 0) c.manual[i] = m; else c.manual.push(m);
+          }
+        } else {
+          if (a === 'noteDel') delete c.notes[key];
+          else {
+            const n = { ho: v('ho'), partner: v('partner'), memo: v('memo'), at: now };
+            if (n.ho || n.partner || n.memo) c.notes[key] = n; else delete c.notes[key];
+          }
+        }
+        editKey = null; save(); render(); msg(a === 'noteDel' ? '지웠습니다' : '저장했습니다 (서버에도 남기려면 「서버 저장」)');
+      }
       if (a === 'csv') csv();
       if (a === 'print') window.print();
       if (a === 'addCx') {
@@ -799,12 +945,22 @@ function bind() {
   });
   root.addEventListener('change', e => {
     const o = e.target.getAttribute('data-our');
-    if (o != null) { const c = CX(); if (e.target.checked) c.ours[o] = true; else delete c.ours[o]; save(); render(); return; }
+    if (o != null) { const p = o.indexOf('::'), c = S.cx[o.slice(0, p)] || CX(), k = o.slice(p + 2); if (e.target.checked) c.ours[k] = true; else delete c.ours[k]; save(); render(); return; }
+    if (e.target.dataset.rng) { render(); return; }
     if (e.target.id === 'lsDate') { S.date = e.target.value || today(); render(); return; }
     const f = e.target.getAttribute('data-f');
     if (f && f !== 'q') { filt[f] = e.target.value; render(); }
   });
   root.addEventListener('input', e => {
+    const rk = e.target.dataset && e.target.dataset.rng;
+    if (rk) {
+      const st = rk === 'r' ? STEPS.rent : priceStep(), box = e.target.parentNode;
+      let [x, y] = [...box.querySelectorAll('input')].map(i => +i.value);
+      if (x > y) { if (e.target.dataset.i === '0') x = y; else y = x; e.target.value = e.target.dataset.i === '0' ? x : y; }
+      filt[rk] = x === 0 && y === st.v.length - 1 ? null : [x, y];
+      const l = root.querySelector(`[data-rl="${rk}"]`); if (l) l.textContent = rangeLabel(st, filt[rk]);
+      return;
+    }
     if (e.target.getAttribute('data-f') === 'q') {
       filt.q = e.target.value.trim();
       clearTimeout(bind.t); bind.t = setTimeout(() => { render(); const i = root.querySelector('[data-f=q]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 300);
