@@ -1,0 +1,554 @@
+// 매물장 탭 — 네이버 부동산 매물 목록을 붙여넣으면 단지별로 정리하고, 전날과 비교해 신규·가격변동·사라짐(거래 추정)을 보여준다.
+// 동호수 배치도(동·라인·타입·향)를 넣어 두면 호수를 추정한다. 실거래가(국토부)와 맞춰 '거래 확인'까지 표시.
+// 저장: 브라우저(localStorage) 자동 + '서버 저장' 시 Firestore 'listbook' (세금상담과 같은 로그인).
+// 네이버를 자동으로 긁어오지 않는다 — 사람이 화면을 복사해 붙여넣는 방식만 쓴다.
+(function () {
+'use strict';
+const LS = 'gs_list';
+const COL = 'listbook';
+const OUR_NAME = /착한언니/;
+const $l = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const nz = s => String(s || '').replace(/\s+/g, '');
+
+// 단지 (순서 = 화면 순서). lawd: 실거래 조회용 시군구 코드
+const DEFAULT_CX = [
+  { id: 'grang', name: '마포그랑자이', lawd: '11440' },
+  { id: 'presti', name: '마포프레스티지자이', lawd: '11440' },
+  { id: 'classy', name: '마포더클래시', lawd: '11440' },
+  { id: 'raemian', name: '마포래미안푸르지오', lawd: '11440' }
+];
+
+// ================= 가격 =================
+// "19억 5,000" → 195000 (만원), "9,500" → 9500, "1억/300" → {dep, rent}
+function man(s) {
+  s = String(s || '').replace(/[,\s]/g, '');
+  if (!s) return 0;
+  let t = 0, m;
+  if ((m = s.match(/([\d.]+)억/))) { t += Math.round(m[1] * 1e4); s = s.slice(s.indexOf('억') + 1); }
+  if (s) t += +s.replace(/[^\d.]/g, '') || 0;
+  return t;
+}
+function parsePrice(txt) {
+  txt = String(txt).replace(/변동(하락|상승)?내역\s*보기/, '').trim();
+  const [a, b] = txt.split('~').map(x => x.trim());
+  if (/\//.test(a)) { // 월세 보증금/월세
+    const [d, r] = a.split('/');
+    return { min: man(d), max: man(d), rent: man(r) };
+  }
+  const min = man(a), max = b ? man(b) : min;
+  return { min, max, rent: 0 };
+}
+const W = v => { // 만원 → "19억 5,000"
+  if (!v) return '';
+  const e = Math.floor(v / 1e4), r = v % 1e4;
+  return (e ? e + '억' : '') + (r ? (e ? ' ' : '') + r.toLocaleString('ko-KR') : '');
+};
+const priceText = u => (u.trade === '월세' ? `${W(u.min)}/${u.rent}` : (u.max > u.min ? `${W(u.min)} ~ ${W(u.max)}` : W(u.min)));
+
+// ================= 붙여넣기 해석 =================
+const RX = {
+  head: /^(.+?)\s+([A-Za-z]?\d+[A-Za-z]?)동$/,
+  price: /^(매매|전세|월세|단기임대)\s+(\d.*)$/,
+  area: /(\d+)([A-Z]?)㎡\s*\(전용\s*([\d.]+)([A-Z]?)\)/,
+  floor: /^(저|중|고|\d+)\/(\d+)층$/,
+  dir: /^(남|북|동|서|남동|남서|북동|북서)향$/,
+  date: /^(확인매물|등록)\s+(\d{4})\.(\d{2})\.(\d{2})/,
+  cnt: /중개사\s*(\d+)곳/,
+  agency: /(공인중개사|중개법인|중개사무소)/,
+  url: /fin\.land\.naver\.com\/articles\/(\d+)/
+};
+function cleanLine(l) {
+  return l.replace(/\[[^\]]*\]\([^)]*\)/g, ' ') // 마크다운 링크 제거
+    .replace(/^[\s*•\-·]+/, '').replace(/^관심매물\s*/, '').trim();
+}
+// 텍스트 → 매물 광고 목록 (광고 1건 = 1개)
+function parseText(text, cxList) {
+  const names = (cxList || []).map(c => nz(c.name));
+  const out = [];
+  let cur = null;
+  const push = () => { if (cur && cur.trade && cur.type) out.push(cur); cur = null; };
+  for (const raw of String(text).split(/\r?\n/)) {
+    const urlM = raw.match(RX.url);
+    const l = cleanLine(raw);
+    if (!l) { if (cur && urlM && !cur.url) cur.url = urlM[1]; continue; }
+    let m;
+    if ((m = l.match(RX.head)) && /[가-힣]/.test(m[1]) && !/분양|광고|비교/.test(m[1])) {
+      push();
+      const nm = nz(m[1]);
+      const cx = names.find(n => nm.includes(n) || n.includes(nm)) || nm;
+      cur = { cxName: cx, dong: m[2].toUpperCase(), trade: '', min: 0, max: 0, rent: 0, type: '', supply: 0, excl: 0, floor: null, band: '', total: 0, dir: '', desc: '', date: '', confirmed: false, owner: false, agency: '', count: 1, url: urlM ? urlM[1] : '' };
+      continue;
+    }
+    if (!cur) continue;
+    if (urlM && !cur.url) cur.url = urlM[1];
+    if ((m = l.match(RX.price)) && !cur.trade) { cur.trade = m[1]; Object.assign(cur, parsePrice(m[2])); continue; }
+    if ((m = l.match(RX.area))) { cur.supply = +m[1]; cur.type = m[1] + (m[2] || m[4] || ''); cur.excl = +m[3]; continue; }
+    if ((m = l.match(RX.floor))) { cur.total = +m[2]; if (/\d/.test(m[1])) cur.floor = +m[1]; else cur.band = m[1]; continue; }
+    if ((m = l.match(RX.dir))) { cur.dir = m[1]; continue; }
+    if ((m = l.match(RX.date))) { cur.date = `${m[2]}-${m[3]}-${m[4]}`; cur.confirmed = m[1] === '확인매물'; continue; }
+    if ((m = l.match(RX.cnt))) { cur.count = +m[1]; continue; }
+    if (l === '집주인') { cur.owner = true; continue; }
+    if (/^["“]/.test(l)) { cur.desc = l.replace(/^["“]|["”]$/g, ''); continue; }
+    if (!cur.agency && RX.agency.test(l) && !/등록했어요|보러가기/.test(l)) { cur.agency = l; continue; }
+  }
+  push();
+  return out;
+}
+
+// ================= 같은 집 묶기 =================
+// 층이 '저/중/고'로만 나온 광고는 같은 동·타입·향의 숫자 층 광고 중 범위에 맞는 게 하나뿐이면 같은 집으로 본다.
+function bandOf(f, total) {
+  if (!f || !total) return '';
+  const r = f / total;
+  return r <= 1 / 3 ? '저' : r <= 2 / 3 ? '중' : '고';
+}
+function bandFits(band, f, total) { // 경계 한 층씩은 여유
+  if (!total) return true;
+  const lo = Math.floor(total / 3), hi = Math.ceil(total * 2 / 3);
+  if (band === '저') return f <= lo + 1;
+  if (band === '중') return f >= lo && f <= hi + 1;
+  if (band === '고') return f >= hi - 1;
+  return false;
+}
+const baseKey = a => [a.trade, a.dong, a.type, a.dir].join('|');
+function mergeAds(ads) {
+  const units = new Map();
+  const add = (k, a) => {
+    let u = units.get(k);
+    if (!u) {
+      u = { k, cxName: a.cxName, trade: a.trade, dong: a.dong, type: a.type, supply: a.supply, excl: a.excl, dir: a.dir, floor: a.floor, band: a.floor ? bandOf(a.floor, a.total) : a.band, total: a.total, min: a.min, max: a.max, rent: a.rent, agencies: [], count: 0, ads: 0, desc: [], urls: [], date: '', owner: false, ours: false, guess: false };
+      units.set(k, u);
+    }
+    u.min = Math.min(u.min || a.min, a.min); u.max = Math.max(u.max, a.max); u.rent = u.rent || a.rent;
+    if (a.agency && !u.agencies.includes(a.agency)) u.agencies.push(a.agency);
+    u.count = Math.max(u.count, a.count); u.ads++;
+    if (a.desc && !u.desc.includes(a.desc)) u.desc.push(a.desc);
+    if (a.url && !u.urls.includes(a.url)) u.urls.push(a.url);
+    if (a.date > u.date) u.date = a.date;
+    u.owner = u.owner || a.owner;
+    if (OUR_NAME.test(a.agency)) u.ours = true;
+    return u;
+  };
+  const banded = [];
+  for (const a of ads) {
+    if (a.floor) add(baseKey(a) + '|' + a.floor, a);
+    else banded.push(a);
+  }
+  for (const a of banded) {
+    const cands = [...units.values()].filter(u => baseKey(u) === baseKey(a) && u.floor && bandFits(a.band, u.floor, a.total || u.total));
+    if (cands.length === 1) { add(cands[0].k, a).guess = true; continue; }
+    add(baseKey(a) + '|' + a.band + '?', a);
+  }
+  return [...units.values()];
+}
+
+// ================= 동호수 배치도 → 호수 추정 =================
+// 한 줄에 하나: "307동 1호 80E 남향"  /  "307 1,2 80E 남"  (향은 생략 가능)
+function parseLayout(text) {
+  const rows = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const l = raw.replace(/#.*/, '').trim();
+    if (!l) continue;
+    const p = l.split(/[\s\t]+/);
+    if (p.length < 3) continue;
+    const dong = p[0].replace(/동$/, '').toUpperCase();
+    const lines = p[1].replace(/호(라인)?$/, '').split(/[,·/]/).map(x => +x).filter(Boolean);
+    const type = p[2].replace(/㎡/, '').toUpperCase();
+    const dir = (p[3] || '').replace(/향$/, '');
+    lines.forEach(line => rows.push({ dong, line, type, dir }));
+  }
+  return rows;
+}
+// 타입 비교: "80E" 끼리, 또는 글자만 ("E")
+const typeEq = (a, b) => a === b || (a.replace(/^\d+/, '') && a.replace(/^\d+/, '') === b.replace(/^\d+/, '') && Math.abs(parseInt(a) - parseInt(b) || 0) <= 2);
+function guessHo(u, layout) {
+  if (!layout.length) return { text: '', sure: false };
+  let c = layout.filter(r => r.dong === u.dong && typeEq(u.type, r.type));
+  if (!c.length) c = layout.filter(r => r.dong === u.dong && !r.type.replace(/^\d+/, '') && parseInt(r.type) === u.supply);
+  if (!c.length) return { text: '', sure: false };
+  const byDir = c.filter(r => r.dir && r.dir === u.dir);
+  if (byDir.length) c = byDir;
+  const lines = [...new Set(c.map(r => r.line))].sort((a, b) => a - b);
+  const ho = n => u.floor ? `${u.floor}${pad(n)}` : `${u.band || '?'}층 ○${pad(n)}`;
+  return { text: lines.map(ho).join(' / ') + '호', sure: lines.length === 1 && !!u.floor };
+}
+
+// ================= 비교 =================
+function diff(prev, cur) {
+  const P = new Map((prev || []).map(u => [u.k, u])), C = new Map(cur.map(u => [u.k, u]));
+  const added = cur.filter(u => !P.has(u.k));
+  const gone = (prev || []).filter(u => !C.has(u.k));
+  const moved = cur.filter(u => P.has(u.k) && P.get(u.k).min !== u.min).map(u => ({ u, from: P.get(u.k).min }));
+  return { added, gone, moved };
+}
+
+// ================= 상태 =================
+let S;
+function blankCx(c) { return { ...c, aliases: '', layout: '', snaps: {}, ours: {}, deals: {} }; }
+function load() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) {}
+  S = o && o.cx ? o : { cur: DEFAULT_CX[0].id, date: today(), view: 'book', cx: {} };
+  for (const c of DEFAULT_CX) if (!S.cx[c.id]) S.cx[c.id] = blankCx(c);
+  if (!S.cx[S.cur]) S.cur = Object.keys(S.cx)[0];
+  S.date = today();
+}
+function save() {
+  // 브라우저 용량 보호: 단지별 최근 90일치만 브라우저에 보관 (서버에는 전부)
+  for (const c of Object.values(S.cx)) {
+    const ds = Object.keys(c.snaps).sort();
+    ds.slice(0, Math.max(0, ds.length - 90)).forEach(d => delete c.snaps[d]);
+  }
+  try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { msg('브라우저 저장 공간이 부족합니다. 서버 저장을 써 주세요.'); }
+}
+const CX = () => S.cx[S.cur];
+const dates = c => Object.keys(c.snaps).sort();
+const prevDate = (c, d) => dates(c).filter(x => x < d).pop();
+const layoutOf = c => parseLayout(c.layout);
+function msg(t) { const el = $l('lsMsg'); if (el) el.textContent = t || ''; }
+
+// ================= 화면 =================
+const CSS = `
+body.listmode .wrap{max-width:1400px}
+.ls-top{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.ls-top .cx{border-radius:20px}
+.ls-top .cx.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+.ls-paste textarea{width:100%;min-height:90px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:inherit;font-size:13px}
+.ls-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.ls-row input[type=date]{width:auto;padding:7px 9px}
+#lsMsg{color:var(--muted);font-size:13px}
+.ls-kpi{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:12px 0}
+.ls-kpi div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.ls-kpi b{display:block;font-size:20px}
+.ls-kpi span{font-size:12px;color:var(--muted)}
+.ls-kpi .up b{color:#c0392b}.ls-kpi .dn b{color:#1f6feb}.ls-kpi .new b{color:#0a7d42}.ls-kpi .gone b{color:#b26a00}
+.ls-views{display:flex;gap:6px;margin:6px 0 10px;flex-wrap:wrap}
+.ls-views button.on{background:#1f2328;color:#fff;border-color:#1f2328}
+.ls-tbl{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px}
+.ls-tbl table th,.ls-tbl table td{width:auto;font-size:13px;padding:6px 8px;white-space:nowrap}
+.ls-tbl table td.d{white-space:normal;min-width:180px;max-width:320px;font-size:12px;color:#444}
+.ls-tbl table th{position:sticky;top:0;cursor:pointer}
+.ls-tbl tr.ours td{background:#fff8e6}
+.ls-tbl td.r{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:600;margin-right:3px}
+.tag.n{background:#e6f6ec;color:#0a7d42}.tag.u{background:#fdecea;color:#c0392b}.tag.dn{background:#e8f0fe;color:#1f6feb}
+.tag.o{background:#ffe8b3;color:#8a5a00}.tag.g{background:#fff1dc;color:#b26a00}.tag.ok{background:#1f2328;color:#fff}.tag.h{background:#eef0f3;color:#555}
+.ho.sure{font-weight:700}.ho.maybe{color:#667}
+.ls-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:13px}
+.ls-filter select,.ls-filter input{width:auto;padding:5px 8px;font-size:13px}
+.ls-set textarea{width:100%;min-height:220px;font-family:Consolas,monospace;font-size:13px;padding:10px;border:1px solid var(--line);border-radius:8px}
+.ls-note{font-size:12px;color:var(--muted);line-height:1.6}
+@media (max-width:800px){.ls-kpi{grid-template-columns:repeat(3,1fr)}}
+@media print{body.listmode .ls-paste,body.listmode .ls-top,body.listmode .ls-views,body.listmode .ls-filter,body.listmode .tabs,body.listmode header{display:none!important}}
+`;
+let mounted = false, sortBy = 'price', filt = { trade: '', who: '', size: '', q: '' };
+function show() {
+  if (!mounted) {
+    mounted = true; load();
+    const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    $l('tabList').innerHTML = `<div class="card">
+      <div class="ls-top" id="lsCx"></div>
+      <div class="ls-paste">
+        <textarea id="lsText" placeholder="네이버 부동산 단지 매물 목록 화면을 전체 선택(Ctrl+A) → 복사(Ctrl+C) → 여기 붙여넣기(Ctrl+V)"></textarea>
+        <div class="ls-row">
+          <label style="font-size:13px">기준일 <input type="date" id="lsDate"></label>
+          <button class="primary" data-a="parse" type="button">정리하기</button>
+          <button data-a="srvSave" type="button">서버 저장</button>
+          <button data-a="srvLoad" type="button">서버에서 불러오기</button>
+          <button data-a="csv" type="button">엑셀(CSV) 저장</button>
+          <button data-a="print" type="button">인쇄</button>
+          <span id="lsMsg"></span>
+        </div>
+      </div></div>
+      <div id="lsBody"></div>`;
+    bind();
+  }
+  render();
+}
+function render() {
+  const c = CX();
+  $l('lsCx').innerHTML = Object.values(S.cx).map(x => `<button type="button" class="cx ${x.id === S.cur ? 'on' : ''}" data-cx="${x.id}">${esc(x.name)} <small>${dates(x).length ? dates(x).slice(-1)[0].slice(5) : ''}</small></button>`).join('') +
+    `<button type="button" data-a="addCx">+ 단지 추가</button>`;
+  $l('lsDate').value = S.date;
+  const ds = dates(c);
+  const d = c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop();
+  const views = [['book', '매물장'], ['chg', '변동'], ['gone', '거래 추정'], ['set', '동호수 배치도']];
+  let h = `<div class="ls-views">${views.map(([k, t]) => `<button type="button" data-view="${k}" class="${S.view === k ? 'on' : ''}">${t}</button>`).join('')}
+    <span class="ls-note" style="align-self:center;margin-left:8px">${esc(c.name)} · 저장된 날짜 ${ds.length}일${ds.length ? ` (${ds[0]} ~ ${ds[ds.length - 1]})` : ''}</span></div>`;
+  if (S.view === 'set') h += setHTML(c);
+  else if (!d) h += `<div class="card ls-note">아직 ${esc(c.name)} 매물이 없습니다. 네이버 부동산에서 ${esc(c.name)} 매물 목록을 복사해 위에 붙여넣고 「정리하기」를 누르세요.</div>`;
+  else {
+    const cur = c.snaps[d], pd = prevDate(c, d), D = diff(pd ? c.snaps[pd] : null, cur);
+    h += kpiHTML(c, d, pd, cur, D);
+    if (S.view === 'book') h += bookHTML(c, d, cur, pd ? D : null);
+    if (S.view === 'chg') h += chgHTML(c, d, pd, D);
+    if (S.view === 'gone') h += goneHTML(c);
+  }
+  $l('lsBody').innerHTML = h;
+}
+const isOurs = (c, u) => u.ours || !!c.ours[u.k];
+function kpiHTML(c, d, pd, cur, D) {
+  const ours = cur.filter(u => isOurs(c, u)).length;
+  const dn = D.moved.filter(x => x.u.min < x.from).length, up = D.moved.length - dn;
+  return `<div class="ls-kpi">
+    <div><b>${cur.length}</b><span>매물 (같은 집 묶음) · ${d}</span></div>
+    <div><b>${ours}</b><span>우리 매물</span></div>
+    <div class="new"><b>${pd ? D.added.length : '-'}</b><span>신규${pd ? ` (${pd.slice(5)} 대비)` : ''}</span></div>
+    <div class="dn"><b>${pd ? dn : '-'}</b><span>가격 내림</span></div>
+    <div class="up"><b>${pd ? up : '-'}</b><span>가격 올림</span></div>
+    <div class="gone"><b>${pd ? D.gone.length : '-'}</b><span>사라짐 (거래 추정)</span></div></div>`;
+}
+function rowsFilter(c, list) {
+  return list.filter(u => (!filt.trade || u.trade === filt.trade) &&
+    (!filt.who || (filt.who === 'ours') === isOurs(c, u)) &&
+    (!filt.size || String(Math.round(u.excl)) === filt.size) &&
+    (!filt.q || [u.dong + '동', u.type, u.dir, u.desc.join(' '), u.agencies.join(' ')].join(' ').includes(filt.q)));
+}
+function sortRows(list) {
+  const k = { price: u => u.min, dong: u => parseInt(u.dong.replace(/\D/g, '')) * 1000 + (u.floor || 0), area: u => u.excl * 1e6 + u.min, floor: u => u.floor || ({ 저: 2, 중: 10, 고: 20 }[u.band] || 0), date: u => -(+u.date.replace(/-/g, '') || 0) }[sortBy] || (u => u.min);
+  return list.slice().sort((a, b) => k(a) - k(b) || a.min - b.min);
+}
+function bookHTML(c, d, cur, D) {
+  const L = layoutOf(c);
+  const addK = new Set(D ? D.added.map(u => u.k) : []), mv = new Map(D ? D.moved.map(x => [x.u.k, x.from]) : []);
+  const trades = [...new Set(cur.map(u => u.trade))], sizes = [...new Set(cur.map(u => String(Math.round(u.excl))))].sort((a, b) => a - b);
+  const list = sortRows(rowsFilter(c, cur));
+  const th = (k, t) => `<th data-sort="${k}">${t}${sortBy === k ? ' ▾' : ''}</th>`;
+  return `<div class="ls-filter">
+      <select data-f="trade"><option value="">거래 전체</option>${trades.map(t => `<option ${filt.trade === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <select data-f="size"><option value="">전용 전체</option>${sizes.map(t => `<option value="${t}" ${filt.size === t ? 'selected' : ''}>${t}㎡</option>`).join('')}</select>
+      <select data-f="who"><option value="">우리+타사</option><option value="ours" ${filt.who === 'ours' ? 'selected' : ''}>우리 매물</option><option value="other" ${filt.who === 'other' ? 'selected' : ''}>타사 매물</option></select>
+      <input data-f="q" placeholder="검색 (동·특징·중개사)" value="${esc(filt.q)}">
+      <span class="ls-note">${list.length}건 · 노란 줄 = 우리 매물 · 체크하면 우리 매물로 표시</span></div>
+    <div class="ls-tbl"><table><tr><th>우리</th>${th('dong', '동')}<th>호수 추정</th>${th('floor', '층')}${th('area', '타입 · 전용')}<th>향</th><th>거래</th>${th('price', '가격')}<th>상태</th><th>중개사</th>${th('date', '확인일')}<th>특징</th></tr>
+    ${list.map(u => {
+      const g = guessHo(u, L), from = mv.get(u.k);
+      const st = (addK.has(u.k) ? '<span class="tag n">신규</span>' : '') +
+        (from != null ? `<span class="tag ${u.min < from ? 'dn' : 'u'}">${u.min < from ? '▼' : '▲'} ${W(Math.abs(u.min - from))}</span>` : '') +
+        (u.owner ? '<span class="tag h">집주인 확인</span>' : '');
+      const fl = u.floor ? `${u.floor}/${u.total}층` : `${u.band}/${u.total}층`;
+      const ag = isOurs(c, u) ? '<span class="tag o">우리</span>' : '';
+      const agTxt = u.agencies.length ? u.agencies.map(a => a.replace(/공인중개사사무소|부동산중개법인/g, '')).join(', ') : '';
+      return `<tr class="${isOurs(c, u) ? 'ours' : ''}"><td><input type="checkbox" data-our="${esc(u.k)}" ${isOurs(c, u) ? 'checked' : ''} ${u.ours ? 'disabled title="네이버에 우리 사무소 이름으로 올라간 매물"' : ''}></td>
+        <td>${esc(u.dong)}동</td><td class="ho ${g.sure ? 'sure' : 'maybe'}">${esc(g.text)}</td><td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
+        <td>${esc(u.type)} · ${u.excl}㎡</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b></td><td>${st}</td>
+        <td>${ag}${u.count > 1 ? `${u.count}곳 ` : ''}${esc(agTxt)}</td><td>${u.date ? u.date.slice(5) : ''}</td>
+        <td class="d">${esc(u.desc.join(' / '))}${u.urls.length ? ` <a href="https://fin.land.naver.com/articles/${u.urls[0]}" target="_blank" rel="noopener">보기</a>` : ''}</td></tr>`;
+    }).join('')}</table></div>
+    ${L.length ? '' : `<p class="ls-note">호수 추정을 보려면 「동호수 배치도」에 동·라인·타입·향을 넣어 주세요.</p>`}`;
+}
+const unitLabel = (u, L) => { const g = guessHo(u, L); return `${u.dong}동 ${g.text || (u.floor ? u.floor + '층' : u.band + '층')} · ${u.type}(${u.excl}㎡) ${u.dir} · ${u.trade} ${priceText(u)}`; };
+function chgHTML(c, d, pd, D) {
+  if (!pd) return `<div class="card ls-note">비교할 이전 날짜가 없습니다. 내일 다시 붙여넣으면 ${d} 와 비교해 보여 드려요.</div>`;
+  const L = layoutOf(c);
+  const li = (arr, f) => arr.length ? `<ul>${arr.map(f).join('')}</ul>` : '<p class="ls-note">없음</p>';
+  return `<div class="card"><h3 style="margin-top:0">${pd} → ${d} 변동</h3>
+    <h4>🆕 신규 ${D.added.length}건</h4>${li(D.added, u => `<li>${esc(unitLabel(u, L))}</li>`)}
+    <h4>💲 가격 변동 ${D.moved.length}건</h4>${li(D.moved, x => `<li>${esc(unitLabel(x.u, L))} <span class="tag ${x.u.min < x.from ? 'dn' : 'u'}">${W(x.from)} → ${W(x.u.min)}</span></li>`)}
+    <h4>📦 사라짐 ${D.gone.length}건 (거래 추정 — 광고 기간 만료·매물 회수일 수도 있음)</h4>${li(D.gone, u => `<li>${esc(unitLabel(u, L))}</li>`)}</div>`;
+}
+// 모든 날짜를 이어서 사라진 매물 이력 (사라진 날짜 기준, 다시 나타나면 제외)
+function goneLog(c) {
+  const ds = dates(c), log = [];
+  for (let i = 1; i < ds.length; i++) {
+    const D = diff(c.snaps[ds[i - 1]], c.snaps[ds[i]]);
+    D.gone.forEach(u => {
+      const back = ds.slice(i).some(x => c.snaps[x].some(v => v.k === u.k));
+      if (!back) log.push({ u, on: ds[i], last: ds[i - 1] });
+    });
+  }
+  return log.reverse();
+}
+function goneHTML(c) {
+  const L = layoutOf(c), log = goneLog(c);
+  return `<div class="card"><div class="ls-row" style="margin:0 0 8px"><b>사라진 매물 ${log.length}건</b>
+    <button type="button" data-a="deals">실거래가로 거래 확인</button>
+    <span class="ls-note">국토부 실거래 신고(계약 후 30일 이내)와 동·층·면적이 맞으면 '거래 확인'으로 바뀝니다.</span></div>
+    ${log.length ? `<div class="ls-tbl"><table><tr><th>사라진 날</th><th>매물</th><th>마지막 가격</th><th>판정</th></tr>
+    ${log.map(x => {
+      const dl = c.deals[x.u.k];
+      const j = x.u.trade !== '매매' ? '<span class="tag h">전월세 — 계약 추정</span>'
+        : dl ? `<span class="tag ok">거래 확인</span> ${dl.d} ${W(dl.p)} (${dl.f}층)` : '<span class="tag g">거래 추정</span>';
+      return `<tr class="${isOurs(c, x.u) ? 'ours' : ''}"><td>${x.on}</td><td>${esc(unitLabel(x.u, L))}</td><td class="r">${priceText(x.u)}</td><td>${j}</td></tr>`;
+    }).join('')}</table></div>` : '<p class="ls-note">아직 사라진 매물이 없습니다. 날짜별로 2번 이상 붙여넣으면 생깁니다.</p>'}</div>`;
+}
+function setHTML(c) {
+  const L = layoutOf(c);
+  return `<div class="card ls-set"><h3 style="margin-top:0">${esc(c.name)} 동호수 배치도</h3>
+    <p class="ls-note">한 줄에 하나씩 <b>동 라인 타입 향</b>. 같은 타입·향 라인이 여러 개면 쉼표로. 향은 몰라도 됩니다.<br>
+    예) <code>307동 1호 80E 남향</code> · <code>307동 2,3호 80B 남서향</code> · <code>412 4 113E 남</code></p>
+    <textarea id="lsLayout" spellcheck="false">${esc(c.layout)}</textarea>
+    <div class="ls-row"><button class="primary" data-a="saveLayout" type="button">배치도 저장</button><span class="ls-note">인식된 라인 ${L.length}개</span></div>
+    <h4>실거래 조회 이름</h4>
+    <p class="ls-note">국토부 실거래에 단지 이름이 다르게 올라가 있으면 여기에 적어 주세요 (쉼표로 여러 개). 비워두면 「${esc(c.name)}」로 찾습니다.</p>
+    <input id="lsAlias" value="${esc(c.aliases)}" placeholder="${esc(c.name)}">
+    <div class="ls-row"><button data-a="delDate" type="button">${S.date} 자료 지우기</button>${DEFAULT_CX.some(x => x.id === c.id) ? '' : '<button data-a="delCx" type="button">이 단지 삭제</button>'}</div></div>`;
+}
+
+// ================= 실거래 확인 =================
+async function checkDeals() {
+  const c = CX(), log = goneLog(c).filter(x => x.u.trade === '매매' && !c.deals[x.u.k]);
+  if (!log.length) { msg('확인할 매매 매물이 없습니다'); return; }
+  if (typeof dataKey !== 'function' || typeof getJson !== 'function') throw new Error('실거래 조회 기능을 불러오지 못했습니다');
+  const names = (c.aliases ? c.aliases.split(',') : [c.name]).map(nz).filter(Boolean);
+  const months = new Set();
+  log.forEach(x => { const d = new Date(x.last); for (let k = -1; k <= 1; k++) { const m = new Date(d.getFullYear(), d.getMonth() + k, 1); if (m <= new Date()) months.add(`${m.getFullYear()}${pad(m.getMonth() + 1)}`); } });
+  msg(`실거래 조회 중… (${months.size}개월)`);
+  const all = (await Promise.all([...months].map(async ym => {
+    try {
+      const j = await getJson(`https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev?serviceKey=${dataKey()}&LAWD_CD=${c.lawd || '11440'}&DEAL_YMD=${ym}&numOfRows=1000&pageNo=1&_type=json`);
+      const it = j.response?.body?.items?.item; return it == null ? [] : Array.isArray(it) ? it : [it];
+    } catch (e) { return []; }
+  }))).flat().filter(t => !String(t.cdealType || '').trim() && names.some(n => nz(t.aptNm).includes(n)));
+  let hit = 0;
+  const used = new Set();
+  for (const x of log) {
+    const dong = x.u.dong.replace(/^0+/, '');
+    const m = all.find(t => {
+      const id = `${t.aptDong}|${t.floor}|${t.dealYear}${t.dealMonth}${t.dealDay}|${t.dealAmount}`;
+      if (used.has(id)) return false;
+      const d = `${t.dealYear}-${pad(t.dealMonth)}-${pad(t.dealDay)}`;
+      const sameDong = !String(t.aptDong || '').trim() || String(t.aptDong).replace(/동$/, '').replace(/^0+/, '').toUpperCase() === dong;
+      const fl = +t.floor;
+      const sameFloor = x.u.floor ? fl === x.u.floor : bandFits(x.u.band, fl, x.u.total);
+      const near = (new Date(d) - new Date(x.last)) / 864e5;
+      return sameDong && sameFloor && Math.abs(+t.excluUseAr - x.u.excl) < 0.6 && near >= -45 && near <= 40 && String(t.aptDong || '').trim();
+    });
+    if (m) {
+      used.add(`${m.aptDong}|${m.floor}|${m.dealYear}${m.dealMonth}${m.dealDay}|${m.dealAmount}`);
+      c.deals[x.u.k] = { d: `${m.dealYear}-${pad(m.dealMonth)}-${pad(m.dealDay)}`, p: man(String(m.dealAmount)), f: +m.floor };
+      hit++;
+    }
+  }
+  save(); render();
+  msg(`실거래 ${all.length}건 중 ${hit}건이 사라진 매물과 맞았습니다${hit < log.length ? ' — 나머지는 아직 신고 전이거나 광고만 내린 것일 수 있어요' : ''}`);
+}
+
+// ================= 서버 저장 =================
+const docId = (c, d) => `${c.id}__${d}`;
+async function srvSave() {
+  if (!window.GS_FB) throw new Error('서버 저장 기능을 불러오지 못했습니다');
+  const u = await GS_FB.login(), c = CX(), fs = window.firebase.firestore(), ts = window.firebase.firestore.FieldValue.serverTimestamp();
+  const ds = dates(c);
+  for (const d of ds) await fs.collection(COL).doc(docId(c, d)).set({ cx: c.id, kind: 'snap', date: d, data: JSON.stringify(c.snaps[d]), updatedAt: ts, by: u.email });
+  const cfg = { id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals };
+  await fs.collection(COL).doc(`${c.id}__cfg`).set({ cx: c.id, kind: 'cfg', data: JSON.stringify(cfg), updatedAt: ts, by: u.email });
+  msg(`서버에 저장했습니다 (${c.name} · ${ds.length}일치)`);
+}
+async function srvLoad() {
+  if (!window.GS_FB) throw new Error('서버 저장 기능을 불러오지 못했습니다');
+  await GS_FB.login();
+  const fs = window.firebase.firestore();
+  const q = await fs.collection(COL).get();
+  let n = 0;
+  q.docs.forEach(doc => {
+    const x = doc.data();
+    if (x.kind === 'cfg') {
+      const cfg = JSON.parse(x.data);
+      const c = S.cx[cfg.id] || (S.cx[cfg.id] = blankCx(cfg));
+      Object.assign(c, { name: cfg.name, lawd: cfg.lawd, aliases: cfg.aliases || '', layout: cfg.layout || '', ours: { ...cfg.ours, ...c.ours }, deals: { ...cfg.deals, ...c.deals } });
+    }
+  });
+  q.docs.forEach(doc => {
+    const x = doc.data();
+    if (x.kind === 'snap' && S.cx[x.cx] && !S.cx[x.cx].snaps[x.date]) { S.cx[x.cx].snaps[x.date] = JSON.parse(x.data); n++; }
+  });
+  save(); render();
+  msg(`서버에서 ${n}일치 자료를 불러왔습니다`);
+}
+
+// ================= 엑셀(CSV) =================
+function csv() {
+  const c = CX(), ds = dates(c), d = c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop();
+  if (!d) { msg('저장할 매물이 없습니다'); return; }
+  const L = layoutOf(c), cur = sortRows(rowsFilter(c, c.snaps[d]));
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['구분', '동', '호수 추정', '층', '총층', '타입', '전용㎡', '향', '거래', '가격(만원)', '최고가(만원)', '월세', '중개사수', '중개사', '확인일', '특징']];
+  cur.forEach(u => rows.push([isOurs(c, u) ? '우리' : '타사', u.dong, guessHo(u, L).text, u.floor || u.band, u.total, u.type, u.excl, u.dir, u.trade, u.min, u.max, u.rent || '', u.count, u.agencies.join(' / '), u.date, u.desc.join(' / ')]));
+  const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `매물장_${c.name}_${d}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ================= 이벤트 =================
+function doParse() {
+  const text = $l('lsText').value;
+  if (!text.trim()) { msg('붙여넣은 내용이 없습니다'); return; }
+  const ads = parseText(text, Object.values(S.cx));
+  if (!ads.length) { msg('매물을 찾지 못했습니다. 네이버 부동산 매물 목록 화면 전체를 복사했는지 확인해 주세요.'); return; }
+  // 붙여넣은 단지를 자동으로 고른다 (가장 많이 나온 이름)
+  const cnt = {}; ads.forEach(a => { cnt[a.cxName] = (cnt[a.cxName] || 0) + 1; });
+  const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0];
+  let c = Object.values(S.cx).find(x => nz(x.name) === top);
+  if (!c) {
+    if (!confirm(`「${top}」은 아직 없는 단지입니다. 새 단지로 추가할까요?`)) return;
+    const id = 'cx' + Date.now().toString(36);
+    c = S.cx[id] = blankCx({ id, name: top, lawd: '11440' });
+  }
+  S.cur = c.id;
+  const units = mergeAds(ads.filter(a => a.cxName === top));
+  const had = !!c.snaps[S.date];
+  c.snaps[S.date] = units;
+  save(); $l('lsText').value = ''; S.view = 'book'; render();
+  const other = ads.length - ads.filter(a => a.cxName === top).length;
+  msg(`${c.name} ${S.date}: 광고 ${ads.length - other}건 → 매물 ${units.length}건으로 정리${had ? ' (같은 날 자료를 새로 바꿈)' : ''}${other ? ` · 다른 단지 광고 ${other}건은 뺐어요` : ''}`);
+  if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {});
+}
+function bind() {
+  const root = $l('tabList');
+  root.addEventListener('click', async e => {
+    const cx = e.target.closest('[data-cx]');
+    if (cx) { S.cur = cx.dataset.cx; save(); render(); return; }
+    const v = e.target.closest('[data-view]');
+    if (v) { S.view = v.dataset.view; save(); render(); return; }
+    const so = e.target.closest('[data-sort]');
+    if (so) { sortBy = so.dataset.sort; render(); return; }
+    const b = e.target.closest('[data-a]');
+    if (!b) return;
+    const a = b.dataset.a, c = CX();
+    try {
+      if (a === 'parse') doParse();
+      if (a === 'csv') csv();
+      if (a === 'print') window.print();
+      if (a === 'addCx') {
+        const name = (prompt('단지 이름 (네이버에 나오는 이름 그대로)') || '').trim();
+        if (!name) return;
+        const lawd = (prompt('시군구 코드 (마포구 11440, 서대문구 11410)', '11440') || '11440').trim();
+        const id = 'cx' + Date.now().toString(36);
+        S.cx[id] = blankCx({ id, name, lawd }); S.cur = id; save(); render();
+      }
+      if (a === 'saveLayout') { c.layout = $l('lsLayout').value; c.aliases = $l('lsAlias').value.trim(); save(); render(); msg(`배치도 저장 (${layoutOf(c).length}개 라인)`); }
+      if (a === 'delDate' && c.snaps[S.date] && confirm(`${c.name} ${S.date} 자료를 지울까요?`)) {
+        delete c.snaps[S.date]; save(); render();
+        if (window.GS_FB && GS_FB.user && GS_FB.user()) window.firebase.firestore().collection(COL).doc(docId(c, S.date)).delete().catch(() => {});
+      }
+      if (a === 'delCx' && confirm(`${c.name} 단지를 브라우저에서 지울까요?`)) { delete S.cx[c.id]; S.cur = Object.keys(S.cx)[0]; save(); render(); }
+      if (a === 'deals') { b.disabled = true; await checkDeals(); }
+      if (a === 'srvSave') { b.disabled = true; msg('서버 저장 중…'); await srvSave(); }
+      if (a === 'srvLoad') { b.disabled = true; msg('불러오는 중…'); await srvLoad(); }
+    } catch (err) { msg('실패: ' + (window.GS_FB ? GS_FB.err(err) : err.message)); }
+    finally { b.disabled = false; }
+  });
+  root.addEventListener('change', e => {
+    const o = e.target.getAttribute('data-our');
+    if (o != null) { const c = CX(); if (e.target.checked) c.ours[o] = true; else delete c.ours[o]; save(); render(); return; }
+    if (e.target.id === 'lsDate') { S.date = e.target.value || today(); render(); return; }
+    const f = e.target.getAttribute('data-f');
+    if (f && f !== 'q') { filt[f] = e.target.value; render(); }
+  });
+  root.addEventListener('input', e => {
+    if (e.target.getAttribute('data-f') === 'q') {
+      filt.q = e.target.value.trim();
+      clearTimeout(bind.t); bind.t = setTimeout(() => { render(); const i = root.querySelector('[data-f=q]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 300);
+    }
+  });
+}
+
+const api = { show, parseText, mergeAds, parseLayout, guessHo, diff, bandFits, parsePrice };
+if (typeof window !== 'undefined') window.GS_LIST = api;
+if (typeof module !== 'undefined') module.exports = api;
+})();
