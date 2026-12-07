@@ -19,8 +19,216 @@ const DEFAULT_CX = [
   { id: 'grang', name: '마포그랑자이', lawd: '11440' },
   { id: 'presti', name: '마포프레스티지자이', lawd: '11440' },
   { id: 'classy', name: '마포더클래시', lawd: '11440' },
-  { id: 'raemian', name: '마포래미안푸르지오', lawd: '11440' }
+  { id: 'raemian', name: '마포래미안푸르지오', lawd: '11440' },
+  { id: 'ipark', name: '마포아이파크포레', lawd: '11440' }
 ];
+// 기본 동호수 배치도 (사무실 배치도 사진에서 옮김 · 전용면적 타입). 「동호수 배치도」에서 고치면 그게 우선.
+const DEFAULT_LAYOUT = {
+  grang: `# 마포그랑자이 (사무실 배치도 사진 기준)
+101동 5호 84A 남서
+101동 4호 84B 남동
+101동 3호 84A 남동
+101동 2호 59A 남동
+101동 1호 59B 남동
+101동 1호 112B 남동
+102동 4호 84B 남서
+102동 3호 84A 남서
+102동 2호 84C 남동
+102동 1호 84A 남동
+104동 5호 84A 남서
+104동 4호 84B 남동
+104동 3호 84A 남동
+104동 2호 84A 남동
+104동 1호 84B 남동
+105동 5호 59B 남서
+105동 4호 59A 남서
+105동 2호 84B 남동
+105동 1호 84A 남동
+105동 4호 112B 남서
+106동 4호 59A 남서
+106동 3호 59A 남서
+106동 2호 84C 남동
+106동 1호 84A 남동
+106동 1호 112C 남동
+107동 4호 59B 남서
+107동 3호 59A 남서
+107동 2호 84C 남동
+107동 1호 84A 남동
+107동 1호 112C 남동
+108동 4호 84A 남서
+108동 3호 84C 남동
+108동 2호 59A 남동
+108동 1호 59B 남동
+108동 1호 112B 남동
+109동 4호 84A 남서
+109동 3호 84C 남동
+109동 2호 59A 남동
+109동 1호 59B 남동
+109동 1호 112B 남동
+110동 6호 59A 남서
+110동 5호 59A 남서
+110동 4호 59B 남동
+110동 3호 59A 남동
+110동 2호 59A 남동
+110동 1호 59B 남동
+110동 5호 112A 남서
+111동 5호 59B 남서
+111동 4호 59A 남서
+111동 3호 84A 남서
+111동 2호 84B 남동
+111동 1호 84A 남동
+111동 4호 112B 남서
+201동 4호 84A 남
+201동 3호 84A 남
+201동 2호 84D 남
+201동 1호 59A 동
+202동 4호 84A 남
+202동 3호 84A 남
+202동 2호 84D 남
+202동 1호 59A 동
+203동 4호 84A 남
+203동 3호 84A 남
+203동 2호 59B 남
+203동 1호 59A 동`,
+  presti: `# 마포프레스티지자이 (사무실 배치도 사진 기준)
+101동 1,2호 84E 남
+101동 3,4호 84D 남서
+101동 5호 84C 서
+101동 1호 114D 남
+101동 3호 114C 남서
+102동 1,2호 59A 남동
+102동 3호 59B 남서
+102동 4호 59A 남서
+104동 1,2호 59F 남동
+104동 3호 59B 남
+104동 4호 59A 남
+105동 1호 84A 남
+105동 2호 84B 남서
+105동 3,4,5호 84E 남서
+105동 2호 114E 남서
+105동 4호 114D 남서
+106동 1호 114B 남
+106동 2,3호 84D 남서
+106동 4,5호 59F 서
+106동 2호 114C 남서
+107동 1호 114B 남
+107동 2,3호 84D 남서
+107동 4호 84C 서
+107동 2호 114C 남서
+108동 1호 84A 남
+108동 2호 84B 남서
+108동 3,4호 84E 남서
+108동 5호 84B 남서
+108동 2,4호 114E 남서
+109동 1호 59A 남동
+109동 2호 59G 남서
+109동 3호 59F 남서
+109동 4,5호 59F 남
+110동 1,2호 59A 남동
+110동 3호 59B 남서
+110동 4호 59A 남서
+110동 5,6호 59F 남
+111동 1호 84A 남
+111동 2호 84B 남서
+111동 3호 84E 남서
+111동 4,5호 114A 남서
+111동 2호 114E 남서
+111동 4호 114F 남서
+112동 1,2호 84E 남
+112동 3,4호 84D 남서
+112동 5호 84C 서
+112동 1호 114D 남
+112동 3호 114C 남서
+113동 1,2호 59F 남동
+113동 3호 59A 남서
+113동 4,5호 42A 남
+113동 6호 39B 남
+203동 1호 59F 남동
+203동 2호 59G 남동
+203동 3,4호 59E 남서
+301동 1호 59C 남
+301동 2,3호 59D 남서
+301동 4호 59C 서
+302동 1호 59C 남
+302동 2,3호 59D 남서
+302동 4,5호 59F 동`,
+  classy: `# 마포더클래시 (사무실 배치도 사진 기준 · 향 표시 없음)
+101동 1,2,3,4,5,6,7호 43B
+101동 8,9,10호 43A
+101동 11호 32
+101동 12호 49
+101동 13호 54
+102동 1호 59A
+102동 2,3호 59B
+102동 4호 59A
+103동 1호 84A
+103동 2호 84B2
+103동 3호 84B1
+103동 4호 84A
+104동 1호 84A
+104동 2호 84B2
+104동 3호 84B1
+104동 4호 84A
+105동 1호 59E
+105동 2,3호 59D
+105동 4,5호 59A
+106동 1호 59C
+106동 2,3호 59D
+106동 4호 59C
+107동 1호 84A
+107동 2호 84B2
+107동 3호 84B1
+107동 4호 84A
+108동 1호 84A
+108동 2호 84B2
+108동 3호 84B1
+108동 4호 84A
+109동 1호 59A
+109동 2,3호 59B
+109동 4호 59A
+110동 1,2,3호 59C
+110동 4,5호 59A
+111동 1,2,3호 59C
+112동 1,2호 59A
+112동 3,4호 59C
+113동 1,2,3호 59C
+114동 1,2,3,4,5,6호 43B
+201동 1호 59E
+201동 2,3호 59D
+201동 4,5호 59A
+202동 1호 59E
+202동 2,3호 59D
+202동 4호 59C
+203동 1,2,3,4,5호 43A
+203동 6호 49
+203동 7호 54`,
+  ipark: `# 마포아이파크포레 (사무실 배치도 사진 기준 · 향 표시 없음)
+101동 1,2,3호 84A
+101동 4호 84C
+101동 5호 84B
+102동 1호 84D
+102동 2호 84C
+102동 3호 84B
+102동 4,5호 84A
+103동 1,2호 59A
+103동 3호 84A
+103동 4호 84C
+103동 5,6,7호 84B
+104동 1호 111A
+104동 2,3호 111B
+104동 4호 84B
+104동 5호 84C
+104동 1,2,3호 137A
+105동 1호 84B
+105동 2호 84C
+105동 3호 84B
+105동 4호 84D
+106동 1,2,3호 59B
+106동 4,5호 59A
+107동 1,2호 59A
+107동 3,4호 59B
+107동 5,6,7호 59A`
+};
 
 // ================= 가격 =================
 // "19억 5,000" → 195000 (만원), "9,500" → 9500, "1억/300" → {dep, rent}
@@ -55,8 +263,8 @@ const RX = {
   head: /^(.+?)\s*([A-Za-z]?\d+(?:-\d+)?[A-Za-z]?)동$/,
   price: /^(매매|전세|월세|단기임대)\s*(\d.*)$/,
   // 예전 화면: "80E㎡ (전용59.97E)"  /  새 화면: "112E/84m²", "35/23m²"
-  area: /(\d+(?:\.\d+)?)([A-Z]*)\s*(?:㎡|m²)?\s*\(\s*전용\s*([\d.]+)([A-Z]*)\s*\)/,
-  area2: /(\d+(?:\.\d+)?)([A-Z]*)\s*\/\s*(\d+(?:\.\d+)?)([A-Z]*)\s*(?:㎡|m²|m2)/,
+  area: /(\d+(?:\.\d+)?)([A-Z]+\d?|)\s*(?:㎡|m²)?\s*\(\s*전용\s*([\d.]+)([A-Z]+\d?|)\s*\)/,
+  area2: /(\d+(?:\.\d+)?)([A-Z]+\d?|)\s*\/\s*(\d+(?:\.\d+)?)([A-Z]+\d?|)\s*(?:㎡|m²|m2)/,
   floor: /^(저|중|고|\d+|B\d+)\s*\/\s*(\d+)\s*층$/,
   dir: /^(남|북|동|서|남동|남서|북동|북서)향/,
   date: /(확인매물|등록)\s*(\d{2,4})\.(\d{1,2})\.(\d{1,2})/,
@@ -189,6 +397,7 @@ function parseLayout(text) {
     const p = l.split(/[\s\t]+/);
     if (p.length < 3) continue;
     const dong = p[0].replace(/동$/, '').toUpperCase();
+    if (!/\d/.test(dong)) continue;
     const lines = p[1].replace(/호(라인)?$/, '').split(/[,·/]/).map(x => +x).filter(Boolean);
     const type = p[2].replace(/㎡/, '').toUpperCase();
     const dir = (p[3] || '').replace(/향$/, '');
@@ -196,18 +405,28 @@ function parseLayout(text) {
   }
   return rows;
 }
-// 타입 비교: "80E" 끼리, 또는 글자만 ("E")
-const typeEq = (a, b) => a === b || (a.replace(/^\d+/, '') && a.replace(/^\d+/, '') === b.replace(/^\d+/, '') && Math.abs(parseInt(a) - parseInt(b) || 0) <= 2);
+// 타입 비교: 배치도는 보통 전용면적 타입(84A), 네이버는 공급면적 타입(112A/113E). 글자가 같고 숫자가 공급·전용 어느 쪽이든 맞으면 같은 타입
+const tLetter = t => String(t).replace(/^[\d.]+/, '');
+const tNum = t => parseFloat(t) || 0;
+// 전용면적으로 먼저 맞추고, 하나도 없을 때만 공급면적으로 맞춘다 (전용 114와 공급 112가 섞이지 않게)
+let numFits;
 function guessHo(u, layout) {
   if (!layout.length) return { text: '', sure: false };
-  let c = layout.filter(r => r.dong === u.dong && typeEq(u.type, r.type));
-  if (!c.length) c = layout.filter(r => r.dong === u.dong && !r.type.replace(/^\d+/, '') && parseInt(r.type) === u.supply);
+  const same = layout.filter(r => r.dong === u.dong);
+  const byExcl = (r, x) => { const n = tNum(r.type); return n && Math.abs(n - x.excl) <= 2.5; };
+  const bySup = (r, x) => { const n = tNum(r.type); return n && Math.abs(n - x.supply) <= 2; };
+  numFits = same.some(r => byExcl(r, u)) ? byExcl : bySup;
+  let c = same.filter(r => numFits(r, u) && tLetter(r.type) && tLetter(r.type) === tLetter(u.type));
+  if (!c.length) c = same.filter(r => r.type === u.type);
+  if (!c.length) c = same.filter(r => numFits(r, u) && !tLetter(r.type)); // 배치도에 글자 없는 타입
+  if (!c.length) { c = same.filter(r => numFits(r, u)); if (c.length) c.loose = true; } // 글자가 달라도 면적만 맞음
   if (!c.length) return { text: '', sure: false };
+  const loose = !!c.loose;
   const byDir = c.filter(r => r.dir && r.dir === u.dir);
   if (byDir.length) c = byDir;
   const lines = [...new Set(c.map(r => r.line))].sort((a, b) => a - b);
   const ho = n => u.floor ? `${u.floor}${pad(n)}` : `${u.band || '?'}층 ○${pad(n)}`;
-  return { text: lines.map(ho).join(' / ') + '호', sure: lines.length === 1 && !!u.floor };
+  return { text: lines.map(ho).join(' / ') + '호', sure: lines.length === 1 && !!u.floor && !loose };
 }
 
 // ================= 비교 =================
@@ -241,7 +460,7 @@ function save() {
 const CX = () => S.cx[S.cur];
 const dates = c => Object.keys(c.snaps).sort();
 const prevDate = (c, d) => dates(c).filter(x => x < d).pop();
-const layoutOf = c => parseLayout(c.layout);
+const layoutOf = c => parseLayout(c.layout && c.layout.trim() ? c.layout : (DEFAULT_LAYOUT[c.id] || ''));
 function msg(t) { const el = $l('lsMsg'); if (el) el.textContent = t || ''; }
 
 // ================= 화면 =================
@@ -414,7 +633,7 @@ function setHTML(c) {
   return `<div class="card ls-set"><h3 style="margin-top:0">${esc(c.name)} 동호수 배치도</h3>
     <p class="ls-note">한 줄에 하나씩 <b>동 라인 타입 향</b>. 같은 타입·향 라인이 여러 개면 쉼표로. 향은 몰라도 됩니다.<br>
     예) <code>307동 1호 80E 남향</code> · <code>307동 2,3호 80B 남서향</code> · <code>412 4 113E 남</code></p>
-    <textarea id="lsLayout" spellcheck="false">${esc(c.layout)}</textarea>
+    <textarea id="lsLayout" spellcheck="false">${esc(c.layout && c.layout.trim() ? c.layout : (DEFAULT_LAYOUT[c.id] || ''))}</textarea>
     <div class="ls-row"><button class="primary" data-a="saveLayout" type="button">배치도 저장</button><span class="ls-note">인식된 라인 ${L.length}개</span></div>
     <h4>실거래 조회 이름</h4>
     <p class="ls-note">국토부 실거래에 단지 이름이 다르게 올라가 있으면 여기에 적어 주세요 (쉼표로 여러 개). 비워두면 「${esc(c.name)}」로 찾습니다.</p>
