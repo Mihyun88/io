@@ -433,8 +433,13 @@ function guessHo(u, layout) {
   const byDir = c.filter(r => r.dir && r.dir === u.dir);
   if (byDir.length) c = byDir;
   const lines = [...new Set(c.map(r => r.line))].sort((a, b) => a - b);
-  const ho = n => u.floor ? `${u.floor}${pad(n)}` : `${u.band || '?'}층 ○${pad(n)}`;
-  return { text: lines.map(ho).join(' / ') + '호', sure: lines.length === 1 && !!u.floor && !loose, lines };
+  const full = lines.map(n => u.floor ? `${u.floor}${pad(n)}호` : `${u.band || '?'}층 ○${pad(n)}호`).join(' / ');
+  const sure = lines.length === 1 && !!u.floor && !loose;
+  let text;
+  if (lines.length === 1) text = full;
+  else if (lines.length > 3 || loose) text = '모름';
+  else text = `${u.floor ? u.floor + '층' : (u.band || '?') + '층'} ${lines.map(pad).join('·')}호 중`;
+  return { text, full, sure, lines, vague: text === '모름' };
 }
 
 // ================= 비교 =================
@@ -530,7 +535,7 @@ body.listmode .wrap{max-width:1400px}
 .tag{display:inline-block;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:600;margin-right:3px}
 .tag.n{background:#e6f6ec;color:#0a7d42}.tag.u{background:#fdecea;color:#c0392b}.tag.dn{background:#e8f0fe;color:#1f6feb}
 .tag.o{background:#ffe8b3;color:#8a5a00}.tag.g{background:#fff1dc;color:#b26a00}.tag.ok{background:#1f2328;color:#fff}.tag.h{background:#eef0f3;color:#555}
-.ho.sure{font-weight:700}.ho.maybe{color:#667}
+.ho.sure{font-weight:700}.ho.maybe{color:#667}.ho.vague{color:#aab}
 .ls-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:13px}
 .ls-filter select,.ls-filter input{width:auto;padding:5px 8px;font-size:13px}
 .ls-set textarea{width:100%;min-height:220px;font-family:Consolas,monospace;font-size:13px;padding:10px;border:1px solid var(--line);border-radius:8px}
@@ -707,11 +712,15 @@ function link(A, B) { // 'strong' | 'weak' | ''
   const ex = a.exact ? a : b.exact ? b : null, fz = a.exact ? b : b.exact ? a : null;
   if (ex) {
     const f = Math.floor(ex.exact / 100), ln = ex.exact % 100;
-    const lineOk = fz.lines.length ? fz.lines.includes(ln) : (A.u.type === B.u.type);
+    // 후보 라인이 2개 이하로 좁혀진 경우만 (고층 ○01~○06 같은 건 묶지 않음)
+    const lineOk = fz.lines.length && fz.lines.length <= 2 && fz.lines.includes(ln);
     return lineOk && floorOk({ floor: f }, fz) ? 'weak' : '';
   }
-  const lineOk = a.lines.length && b.lines.length ? a.lines.some(x => b.lines.includes(x)) : (!a.lines.length && !b.lines.length && A.u.type === B.u.type);
-  return lineOk && floorOk(a, b) ? 'weak' : '';
+  // 둘 다 추정: 적어도 한쪽은 정확한 층, 겹치는 라인이 1~2개일 때만
+  if (!a.floor && !b.floor) return '';
+  if (!a.lines.length || !b.lines.length || a.lines.length > 2 || b.lines.length > 2) return '';
+  const common = a.lines.filter(x => b.lines.includes(x));
+  return common.length && floorOk(a, b) ? 'weak' : '';
 }
 function groupRows(list, c) {
   if (!groupOn) return list;
@@ -785,7 +794,7 @@ function bookHTML(cs) {
         (u.owner ? '<span class="tag h">집주인 확인</span>' : '');
       const nf = floorFromHo(n.ho);
       const fl = u.floor ? `${u.floor}${u.total ? '/' + u.total : ''}층` : nf ? `${nf}${u.total ? '/' + u.total : ''}층` : `${u.band}/${u.total}층`;
-      const hoCell = n.ho ? `<td class="ho ok" title="확인된 호수">✔ ${esc(String(n.ho).replace(/호$/, ''))}호</td>` : `<td class="ho ${g.sure ? 'sure' : 'maybe'}">${esc(g.text)}</td>`;
+      const hoCell = n.ho ? `<td class="ho ok" title="확인된 호수">✔ ${esc(String(n.ho).replace(/호$/, ''))}호</td>` : `<td class="ho ${g.sure ? 'sure' : 'maybe'}${g.vague ? ' vague' : ''}"${g.full ? ` title="후보: ${esc(g.full)}"` : ''}>${esc(g.text)}</td>`;
       const ag = isOurs(uc, u) ? '<span class="tag o">우리</span>' : '';
       const agList = u.agencies.map(a => a.replace(/공인중개사사무소|부동산중개법인|공인중개사/g, '').trim());
       const agTxt = agList.join(', ');
@@ -929,7 +938,7 @@ function csv() {
   const L = layoutOf(c), cur = sortRows(rowsFilter(c, c.snaps[d]));
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = [['구분', '동', '호수(확인)', '호수 추정', '층', '총층', '타입', '전용㎡', '향', '거래', '가격(만원)', '최고가(만원)', '월세', '중개사수', '중개사', '확인일', '공동중개', '메모']];
-  cur.concat(manualUnits(c)).forEach(u => { const n = noteOf(c, u); rows.push([u.manual ? '우리(직접)' : isOurs(c, u) ? '우리' : '타사', u.dong, n.ho || '', guessHo(u, L).text, u.floor || floorFromHo(n.ho) || u.band, u.total, u.type, u.excl, u.dir, u.trade, u.min, u.max, u.rent || '', u.count, u.agencies.join(' / '), u.date, n.partner || '', n.memo || '']); });
+  cur.concat(manualUnits(c)).forEach(u => { const n = noteOf(c, u); rows.push([u.manual ? '우리(직접)' : isOurs(c, u) ? '우리' : '타사', u.dong, n.ho || '', guessHo(u, L).full || '', u.floor || floorFromHo(n.ho) || u.band, u.total, u.type, u.excl, u.dir, u.trade, u.min, u.max, u.rent || '', u.count, u.agencies.join(' / '), u.date, n.partner || '', n.memo || '']); });
   const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `매물장_${c.name}_${d}.csv`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
