@@ -44,6 +44,7 @@ const DEFAULT_LAYOUT = {
 104동 1호 84B 남동
 105동 5호 59B 남서
 105동 4호 59A 남서
+105동 3호 96 남서
 105동 2호 84B 남동
 105동 1호 84A 남동
 105동 4호 112B 남서
@@ -486,7 +487,11 @@ body.listmode .wrap{max-width:1400px}
 .ls-views button.on{background:#1f2328;color:#fff;border-color:#1f2328}
 .ls-tbl{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px}
 .ls-tbl table th,.ls-tbl table td{width:auto;font-size:13px;padding:6px 8px;white-space:nowrap}
-.ls-tbl table td.d{white-space:normal;min-width:180px;max-width:320px;font-size:12px;color:#444}
+.ls-tbl table td.d,.ls-tbl table td.ag{white-space:normal;font-size:12px;color:#444;line-height:1.4}
+.ls-tbl table td.d{min-width:200px;max-width:340px}.ls-tbl table td.ag{min-width:150px;max-width:230px}
+.ls-tbl .clip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ls-tbl .more{color:var(--muted);font-size:11px;white-space:nowrap}
+.ls-tbl table td{vertical-align:middle}
 .ls-tbl table th{position:sticky;top:0;cursor:pointer}
 .ls-tbl tr.ours td{background:#fff8e6}
 .ls-tbl td.r{text-align:right;font-variant-numeric:tabular-nums}
@@ -588,12 +593,15 @@ function bookHTML(c, d, cur, D) {
         (u.owner ? '<span class="tag h">집주인 확인</span>' : '');
       const fl = u.floor ? `${u.floor}/${u.total}층` : `${u.band}/${u.total}층`;
       const ag = isOurs(c, u) ? '<span class="tag o">우리</span>' : '';
-      const agTxt = u.agencies.length ? u.agencies.map(a => a.replace(/공인중개사사무소|부동산중개법인/g, '')).join(', ') : '';
+      const agList = u.agencies.map(a => a.replace(/공인중개사사무소|부동산중개법인|공인중개사/g, '').trim());
+      const agTxt = agList.join(', ');
+      const n = Math.max(u.count, agList.length);
+      const agShort = agList.length ? agList[0] + (n > 1 ? ` 외 ${n - 1}곳` : '') : (n > 1 ? `${n}곳` : '');
       return `<tr class="${isOurs(c, u) ? 'ours' : ''}"><td><input type="checkbox" data-our="${esc(u.k)}" ${isOurs(c, u) ? 'checked' : ''} ${u.ours ? 'disabled title="네이버에 우리 사무소 이름으로 올라간 매물"' : ''}></td>
         <td>${u.dong ? esc(u.dong) + '동' : '-'}</td><td class="ho ${g.sure ? 'sure' : 'maybe'}">${esc(g.text)}</td><td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
         <td>${esc(u.type)} · ${u.excl}㎡</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b></td><td>${st}</td>
-        <td>${ag}${u.count > 1 ? `${u.count}곳 ` : ''}${esc(agTxt)}</td><td>${u.date ? u.date.slice(5) : ''}</td>
-        <td class="d">${esc(u.desc.join(' / '))}${u.urls.length ? ` <a href="https://fin.land.naver.com/articles/${u.urls[0]}" target="_blank" rel="noopener">보기</a>` : ''}</td></tr>`;
+        <td class="ag" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td>${u.date ? u.date.slice(5) : ''}</td>
+        <td class="d" title="${esc(u.desc.join('\n'))}"><div class="clip">${esc(u.desc[0] || '')}</div>${u.desc.length > 1 ? `<span class="more">설명 ${u.desc.length}개 · 마우스 올리면 전체</span> ` : ''}${u.urls.length ? `<a href="https://fin.land.naver.com/articles/${u.urls[0]}" target="_blank" rel="noopener">보기</a>` : ''}</td></tr>`;
     }).join('')}</table></div>
     ${L.length ? '' : `<p class="ls-note">호수 추정을 보려면 「동호수 배치도」에 동·라인·타입·향을 넣어 주세요.</p>`}`;
 }
