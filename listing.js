@@ -680,7 +680,7 @@ function filterBar(all) {
   <div class="ls-filter">
       <select data-f="size"><option value="">전용 전체</option>${sizes.map(t => `<option value="${t}" ${filt.size === t ? 'selected' : ''}>${t}㎡</option>`).join('')}</select>
       <select data-f="who"><option value="">우리+타사</option><option value="ours" ${filt.who === 'ours' ? 'selected' : ''}>우리 매물</option><option value="other" ${filt.who === 'other' ? 'selected' : ''}>타사 매물</option></select>
-      <input data-f="q" placeholder="검색 (동·특징·중개사·메모)" value="${esc(filt.q)}">
+      <input data-f="q" placeholder="검색 (동·중개사·메모)" value="${esc(filt.q)}">
       <button type="button" data-a="addMine">+ 매물 직접 등록</button>`;
 }
 function bookHTML(cs) {
@@ -688,10 +688,10 @@ function bookHTML(cs) {
   const all = gather(cs);
   const list = sortRows(rowsFilter(c, all));
   const th = (k, t) => `<th data-sort="${k}">${t}${sortBy === k ? ' ▾' : ''}</th>`;
-  const COLS = multi ? 14 : 13;
+  const COLS = multi ? 13 : 12;
   const ek = u => `${u.cx}::${u.k}`;
   return filterBar(all) + `<span class="ls-note">${list.length}건 · 노란 줄 = 우리 매물 · ✎ 로 확인된 호수·공동중개·메모 입력</span></div>
-    <div class="ls-tbl"><table><tr><th>우리</th>${multi ? th('cx', '단지') : ''}${th('dong', '동')}<th>호수</th>${th('floor', '층')}${th('area', '타입 · 전용')}<th>향</th><th>거래</th>${th('price', '가격')}<th>상태</th><th>중개사</th>${th('date', '확인일')}<th>특징</th><th>메모</th></tr>
+    <div class="ls-tbl"><table><tr><th>우리</th>${multi ? th('cx', '단지') : ''}${th('dong', '동')}<th>호수</th>${th('floor', '층')}${th('area', '타입 · 전용')}<th>향</th><th>거래</th>${th('price', '가격')}<th>상태</th><th>중개사</th>${th('date', '확인일')}<th>메모</th></tr>
     ${editKey === 'new' ? editRowHTML(c, null, COLS) : ''}
     ${list.map(u => {
       const uc = S.cx[u.cx] || c, L = layoutOf(uc);
@@ -712,7 +712,6 @@ function bookHTML(cs) {
         ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${u.dong ? esc(u.dong) + '동' : '-'}</td>${hoCell}<td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
         <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b></td><td>${st}</td>
         <td class="ag" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td>${u.date ? u.date.slice(5) : ''}</td>
-        <td class="d" title="${esc(u.desc.join('\n'))}"><div class="clip">${esc(u.desc[0] || '')}</div>${u.desc.length > 1 ? `<span class="more">설명 ${u.desc.length}개 · 마우스 올리면 전체</span>` : ''}</td>
         <td class="memo" title="${esc(memo)}"><button type="button" class="pen" data-edit="${esc(ek(u))}" title="호수·공동중개·메모 입력">✎</button><span class="clip" style="display:inline">${esc(memo)}</span></td></tr>`;
       return row + (editKey === ek(u) ? editRowHTML(uc, u, COLS) : '');
     }).join('')}</table></div>
@@ -845,8 +844,8 @@ function csv() {
   if (!d) { msg('저장할 매물이 없습니다'); return; }
   const L = layoutOf(c), cur = sortRows(rowsFilter(c, c.snaps[d]));
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['구분', '동', '호수(확인)', '호수 추정', '층', '총층', '타입', '전용㎡', '향', '거래', '가격(만원)', '최고가(만원)', '월세', '중개사수', '중개사', '확인일', '특징', '공동중개', '메모']];
-  cur.concat(manualUnits(c)).forEach(u => { const n = noteOf(c, u); rows.push([u.manual ? '우리(직접)' : isOurs(c, u) ? '우리' : '타사', u.dong, n.ho || '', guessHo(u, L).text, u.floor || floorFromHo(n.ho) || u.band, u.total, u.type, u.excl, u.dir, u.trade, u.min, u.max, u.rent || '', u.count, u.agencies.join(' / '), u.date, u.desc.join(' / '), n.partner || '', n.memo || '']); });
+  const rows = [['구분', '동', '호수(확인)', '호수 추정', '층', '총층', '타입', '전용㎡', '향', '거래', '가격(만원)', '최고가(만원)', '월세', '중개사수', '중개사', '확인일', '공동중개', '메모']];
+  cur.concat(manualUnits(c)).forEach(u => { const n = noteOf(c, u); rows.push([u.manual ? '우리(직접)' : isOurs(c, u) ? '우리' : '타사', u.dong, n.ho || '', guessHo(u, L).text, u.floor || floorFromHo(n.ho) || u.band, u.total, u.type, u.excl, u.dir, u.trade, u.min, u.max, u.rent || '', u.count, u.agencies.join(' / '), u.date, n.partner || '', n.memo || '']); });
   const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `매물장_${c.name}_${d}.csv`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
