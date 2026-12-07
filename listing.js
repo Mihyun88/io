@@ -533,7 +533,20 @@ body.listmode .wrap{max-width:1400px}
 .ls-kpi b{display:block;font-size:20px}
 .ls-kpi span{font-size:12px;color:var(--muted)}
 .ls-kpi .up b{color:#c0392b}.ls-kpi .dn b{color:#1f6feb}.ls-kpi .new b{color:#0a7d42}.ls-kpi .gone b{color:#b26a00}
-.ls-note.rt{color:#2a6b3a;font-weight:400;white-space:nowrap}tr.rtx td{color:#aaa;text-decoration:line-through}tr.rtm td{opacity:.55}tr.rtm td:last-child{opacity:1}select.mk{font-size:12px;padding:2px 4px}select.mk.on{background:#fff4d6;border-color:#e0b84f}[data-rtt].on,[data-rtp].on{background:#1f2328;color:#fff!important;border-color:#1f2328}.t-s{color:#2f55d4}.t-j{color:#e5533b}.t-w{color:#18a23a}
+.ls-note.rt{color:#2a6b3a;font-weight:400;white-space:nowrap}tr.rtx td{color:#aaa;text-decoration:line-through}tr.rtm td{opacity:.55}tr.rtm td:last-child{opacity:1}select.mk.on{background:#fff4d6;border-color:#e0b84f}
+.rt-wrap{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}.rt-main{flex:0 1 560px;min-width:320px;padding:12px}.rt-side{flex:1 1 300px;padding:12px}
+.rt-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.rt-top button,.rt-top button.on{border:0!important;background:none!important;box-shadow:none!important;font-weight:700;font-size:15px;padding:4px 6px;opacity:.35}.rt-top button.on{opacity:1}
+.rt-top .rt-p{font-size:13px;font-weight:600;color:#1f2328!important}.rt-top .rt-p.on{text-decoration:underline;text-underline-offset:4px}
+.rt-sz{display:flex;gap:2px;background:#f2f5fb;border-radius:6px;padding:6px;margin-bottom:8px;overflow-x:auto}.rt-sz button,.rt-sz button.on{border:0!important;background:none!important;box-shadow:none!important;display:flex;flex-direction:column;align-items:center;padding:2px 10px;color:#99a;min-width:52px}.rt-sz button.on{color:#2f55d4}.rt-sz small{font-size:11px;color:#99a}
+.rt-hi{display:flex;flex-direction:column;gap:2px;font-size:13px;margin:0 0 8px}.rt-hi b{font-size:15px}
+table.rt-list{width:100%;border-collapse:collapse;font-size:13px}table.rt-list th{font-weight:400;color:#889;font-size:12px;text-align:left;padding:4px;border-bottom:1px solid #e5e8ee}
+table.rt-list td{white-space:nowrap;padding:7px 4px;border-bottom:1px solid #f0f1f4;vertical-align:middle}table.rt-list tr.ym td{border-top:1px solid #e0e3ea}
+.c-ym{font-weight:700;width:44px}.c-d{width:24px}.c-p b{font-size:15px}.c-p small{font-size:12px}.c-t,.c-f{color:#556;width:34px}.c-dong{width:48px}.c-m{width:50px}.c-p{white-space:normal!important}.c-p b{white-space:nowrap}
+@media(max-width:600px){.rt-main{padding:8px}table.rt-list td{padding:6px 2px}.c-p b{font-size:14px}select.mk{width:44px}}
+.rt-b{font-size:11px;background:#eef0f4;color:#667;border-radius:4px;padding:1px 4px}.rt-b.sep{background:#fff1de;color:#b25d00}
+table.rt-sum{width:100%;border-collapse:collapse;font-size:13px}table.rt-sum th{font-weight:400;color:#889;font-size:12px;text-align:left;border-bottom:1px solid #e5e8ee;padding:4px}table.rt-sum td{padding:6px 4px;border-bottom:1px solid #f0f1f4}
+select.mk{font-size:11px;padding:1px 2px;width:54px;color:#889}select.mk.on{color:#7a5a00}
+.t-s{color:#2f55d4}.t-j{color:#e5533b}.t-w{color:#18a23a}
 .ls-views{display:flex;gap:6px;margin:6px 0 10px;flex-wrap:wrap}
 .ls-views button.on{background:#1f2328;color:#fff;border-color:#1f2328}
 .ls-tbl{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px}
@@ -1075,33 +1088,60 @@ function rtHint(u) {
   const all = list.slice(0, 15).map(r => `${r.d} ${r.dong ? r.dong + '동 ' : ''}${r.f}층 ${rtPrice(r)}${r.ct ? ' ' + r.ct : ''}`).join('\n');
   return `<div class="ls-note rt" title="최근 3개월 실거래 ${list.length}건\n${esc(all)}">실거래 ${one(list[0])}${list.length > 1 ? ` (${list.length}건)` : ''}${sd ? `<br>같은 동 ${one(sd)}` : ''}</div>`;
 }
+// 전용 → 평형 (매물의 공급면적으로, 없으면 대략 전용×1.35)
+function pyOf(c, size) {
+  const sup = [];
+  Object.values(c.snaps || {}).slice(-3).forEach(us => us.forEach(u => { if (u.supply && Math.floor(u.excl) === size) sup.push(u.supply); }));
+  return Math.round((sup.length ? sup.sort((a, b) => a - b)[Math.floor(sup.length / 2)] : size * 1.35) / 3.3058);
+}
 function rtHTML(c) {
-  const T = S.rtT || '전체', P = S.rtP || 365, since = ymd(new Date(Date.now() - P * 864e5));
-  const seg = (k, v, t, cls) => `<button type="button" data-${k}="${v}" class="${(k === 'rtt' ? T : P) == v ? 'on' : ''} ${cls || ''}">${t}</button>`;
-  const head = `<div class="ls-row" style="margin:0 0 8px;flex-wrap:wrap;gap:6px">
-    ${seg('rtt', '전체', '전체')}${seg('rtt', '매매', '매매', 't-s')}${seg('rtt', '전세', '전세', 't-j')}${seg('rtt', '월세', '월세', 't-w')}
-    <span style="width:10px"></span>${seg('rtp', 90, '3개월')}${seg('rtp', 180, '6개월')}${seg('rtp', 365, '1년')}
-    <button type="button" data-a="rtReload">국토부 다시 불러오기</button></div>
-    <p class="ls-note" style="margin:0 0 8px">국토부 실거래(최근 1년, 전월세는 동이 안 나옴)${c.hist && c.hist.length ? ` + 붙여넣은 거래내역 ${c.hist.length}건 (${c.hist[c.hist.length - 1].d} ~ ${c.hist[0].d})` : ''}${c.rt ? ` · 국토부 ${new Date(c.rt.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 조회` : rtBusy ? ' · 국토부 불러오는 중…' : ''}${rtErr ? ' · 국토부 오류: ' + esc(rtErr) : ''}<br>
-    부동산 앱 「거래현황」 화면(계약·일·가격·타입·거래동층)을 복사해 위 붙여넣기 칸에 넣고 「정리하기」를 누르면 동까지 합쳐져요.</p>`;
-  const rows = rtRows(c).filter(r => r.d >= since && (T === '전체' || r.trade === T));
+  const TS = S.rtTs || ['매매', '전세', '월세'], SZ = S.rtSz || [], P = S.rtP || 365, since = ymd(new Date(Date.now() - P * 864e5));
+  const base = rtRows(c).filter(r => r.d >= since);
+  const szKey = r => sizeOfA(r.a) + (r.mk === '분리형' ? '분리형' : '');
+  const rows = base.filter(r => TS.includes(r.trade) && (!SZ.length || SZ.includes(szKey(r))));
   const ok = rows.filter(r => !r.x && (!r.mk || r.mk === '분리형'));
-  const grp = {}; ok.forEach(r => { const k = r.trade + '|' + sizeOfA(r.a) + (r.mk === '분리형' ? '분리형' : ''); (grp[k] = grp[k] || []).push(r); });
+  // 위: 거래 종류 · 기간 · 평형
+  const tbtn = (t, cls) => `<button type="button" class="rt-t ${cls} ${TS.includes(t) ? 'on' : ''}" data-rtt="${t}">${t}</button>`;
+  const pbtn = (v, t) => `<button type="button" class="rt-p ${P == v ? 'on' : ''}" data-rtp="${v}">${t}</button>`;
+  const sizes = [...new Set(base.filter(r => !r.x && TS.includes(r.trade)).map(szKey))].sort((a, b) => parseInt(a) - parseInt(b) || a.length - b.length);
+  const cntS = k => base.filter(r => !r.x && TS.includes(r.trade) && szKey(r) === k).length;
+  const sbtn = (k, t, n) => `<button type="button" class="rt-s ${k ? (SZ.includes(k) ? 'on' : '') : (SZ.length ? '' : 'on')}" data-rts="${k}"><b>${t}</b>${n != null ? `<small>${n}건</small>` : ''}</button>`;
+  const hi = t => { const v = ok.filter(r => r.trade === t && r.mk !== '분리형'); if (!v.length) return ''; const m = v.reduce((a, b) => b.p > a.p ? b : a); return `<span>${t}최고 <span class="ls-note">${m.d.slice(2, 7).replace('-', '.')}</span> <b class="${TCLS[t]}">${W(m.p)}</b> <small class="ls-note">${sizeOfA(m.a)}㎡ ${m.dong ? m.dong + '동 ' : ''}${m.f}층</small></span>`; };
+  // 목록: 월이 바뀔 때만 '26.11' 표시
+  let lastYm = '';
+  const list = rows.map(r => {
+    const ym = r.d.slice(2, 7).replace('-', '.'), showYm = ym !== lastYm; lastYm = ym;
+    const tip = [r.ct, r.term && '계약기간 ' + r.term, r.ct === '갱신' && (r.pd || r.pm) ? `종전 ${W(r.pd)}${r.pm ? '/' + r.pm : ''}` : '', r.src === 'p' ? '붙여넣은 거래' : r.src === 'gp' ? '국토부+붙여넣기' : '국토부', r.a + '㎡'].filter(Boolean).join(' · ');
+    const pr = r.trade === '월세' ? `${W(r.p) || '0'} /${r.mon}` : W(r.p);
+    return `<tr class="${showYm ? 'ym ' : ''}${r.x ? 'rtx' : ''}${r.mk && r.mk !== '분리형' ? ' rtm' : ''}" title="${esc(tip)}">
+      <td class="c-ym">${showYm ? ym : ''}</td><td class="c-d">${r.d.slice(8)}</td>
+      <td class="c-p"><small class="${TCLS[r.trade]}">${r.trade}</small> <b class="${TCLS[r.trade]}">${pr}</b>${r.ct === '갱신' ? ' <span class="rt-b">갱신</span>' : ''}${r.x ? ' <span class="rt-b">해제</span>' : ''}${r.mk ? ` <span class="rt-b ${r.mk === '분리형' ? 'sep' : ''}">${esc(r.mkAuto ? r.mk + '?' : r.mk)}</span>` : ''}</td>
+      <td class="c-t">${sizeOfA(r.a)}</td><td class="c-dong">${esc(r.dong ? r.dong + '동' : '')}</td><td class="c-f">${r.f}층</td>
+      <td class="c-m">${r.x ? '' : `<select data-mk="${esc(dealKey(r))}" data-mkd="${esc(r.dong || '')}" data-mkf="${r.f}" data-mks="${sizeOfA(r.a)}" class="mk ${r.mk ? 'on' : ''}" title="시세 반영">
+        <option value="">${r.mkAuto ? '자동' : r.mkSep ? '배치도' : '정상'}</option>${r.mkAuto || r.mkSep ? '<option value="ok">일반</option>' : ''}${MK.map(m => `<option value="${m}" ${r.mkHand && r.mk === m ? 'selected' : ''}>${m.replace('가족간·특수', '가족간').replace('기타 제외', '제외')}</option>`).join('')}</select>`}</td></tr>`;
+  }).join('');
+  // 오른쪽: 평형별 요약
+  const grp = {}; ok.forEach(r => { const k = r.trade + '|' + szKey(r); (grp[k] = grp[k] || []).push(r); });
   const order = { 매매: 0, 전세: 1, 월세: 2 };
   const sum = Object.keys(grp).sort((a, b) => { const [ta, sa] = a.split('|'), [tb, sb] = b.split('|'); return order[ta] - order[tb] || parseInt(sa) - parseInt(sb) || sa.length - sb.length; }).map(k => {
-    const g = grp[k], [t, sz] = k.split('|'), v = g.map(r => r.p), lo = Math.min(...v), hi = Math.max(...v);
-    return `<tr><td class="${TCLS[t]}"><b>${t}</b></td><td>${parseInt(sz)}㎡${/분리형/.test(sz) ? ' <span class="tag h">분리형</span>' : ''}</td><td class="r">${g.length}건</td><td class="r"><b class="${TCLS[t]}">${rtPrice(g[0])}</b> <span class="ls-note">${mmdd(g[0].d)} ${g[0].dong ? g[0].dong + '동 ' : ''}${g[0].f}층</span></td><td class="r">${t === '월세' ? '' : lo === hi ? W(lo) : `${W(lo)} ~ ${W(hi)}`}</td></tr>`;
+    const g = grp[k], [t, sz] = k.split('|'), v = g.map(r => r.p), lo = Math.min(...v), hi2 = Math.max(...v);
+    return `<tr><td><b class="${TCLS[t]}">${t}</b></td><td>${pyOf(c, parseInt(sz))}평 <small class="ls-note">${parseInt(sz)}㎡</small>${/분리형/.test(sz) ? ' <span class="rt-b sep">분리형</span>' : ''}</td><td class="r">${g.length}</td><td class="r"><b class="${TCLS[t]}">${t === '월세' ? `${W(g[0].p) || 0}/${g[0].mon}` : W(g[0].p)}</b><br><small class="ls-note">${g[0].d.slice(2).replace(/-/g, '.')} ${g[0].dong ? g[0].dong + '동 ' : ''}${g[0].f}층</small></td><td class="r">${t === '월세' ? '' : lo === hi2 ? W(lo) : `${W(lo)}<br>~ ${W(hi2)}`}</td></tr>`;
   }).join('');
-  const mkSel = r => `<select data-mk="${esc(dealKey(r))}" data-mkd="${esc(r.dong || '')}" data-mkf="${r.f}" data-mks="${sizeOfA(r.a)}" class="mk ${r.mk ? 'on' : ''}">
-      <option value="">${r.mkAuto ? (r.mkSep ? '분리형 추정(자동)' : '특수 의심(자동)') : r.mkSep ? '분리형(배치도)' : '정상'}</option>${r.mkAuto || r.mkSep ? '<option value="ok">일반 타입으로</option>' : ''}${MK.map(m => `<option ${r.mk === m ? 'selected' : ''}>${m}</option>`).join('')}</select>${r.mkRule ? ' <span class="ls-note" title="같은 동·층·평형은 모두 이렇게 봄">(동·층 규칙)</span>' : ''}`;
-  const list = rows.map(r => `<tr class="${r.x ? 'rtx' : ''}${r.mk ? ' rtm' : ''}"><td>${r.d}</td><td class="${TCLS[r.trade]}"><b>${r.trade}</b></td><td>${esc(r.dong ? r.dong + '동' : '')}</td><td>${r.f}층</td><td>${r.src === 'p' ? sizeOfA(r.a) : r.a}㎡</td><td class="r"><b class="${TCLS[r.trade]}">${rtPrice(r)}</b></td>
-    <td>${r.x ? '<span class="tag h">해제</span>' : ''}${esc(r.ct || '')}${r.ct === '갱신' && (r.pd || r.pm) ? ` <span class="ls-note">(종전 ${W(r.pd)}${r.pm ? '/' + r.pm : ''})</span>` : ''}</td><td class="ls-note">${esc(r.term || '')}</td>
-    <td class="ls-note">${r.src === 'p' ? '붙여넣기' : r.src === 'gp' ? '국토부+붙여넣기' : '국토부'}</td><td>${r.x ? '' : mkSel(r)}</td></tr>`).join('');
-  return `<div class="card">${head}
-    ${rows.length ? `<h4 style="margin:6px 0">평형별 요약 <span class="ls-note" style="font-weight:400">가족간·특수로 표시한 거래는 빼고, 분리형은 따로 계산</span></h4><div class="ls-tbl"><table><tr><th>거래</th><th>전용</th><th>건수</th><th>가장 최근</th><th>최저 ~ 최고</th></tr>${sum}</table></div>
-    <h4 style="margin:12px 0 6px">실거래 ${rows.length}건</h4><div class="ls-tbl"><table>
-    <tr><th>계약일</th><th>거래</th><th>동</th><th>층</th><th>전용</th><th>금액</th><th>신규·갱신</th><th>계약기간</th><th>출처</th><th>시세 반영</th></tr>
-    ${list}</table></div>` : `<p class="ls-note">이 기간 실거래가 없습니다.</p>`}</div>`;
+  const info = `국토부 최근 1년${c.rt ? ` (${new Date(c.rt.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 조회)` : rtBusy ? ' 불러오는 중…' : ''}${c.hist && c.hist.length ? ` + 붙여넣은 거래 ${c.hist.length}건` : ''}${rtErr ? ' · 국토부 오류: ' + esc(rtErr) : ''}`;
+  return `<div class="rt-wrap">
+    <div class="card rt-main">
+      <div class="rt-top"><div>${tbtn('매매', 't-s')}${tbtn('전세', 't-j')}${tbtn('월세', 't-w')}</div><div>${pbtn(90, '3개월')}${pbtn(180, '6개월')}${pbtn(365, '1년')}</div></div>
+      <div class="rt-sz">${sbtn('', '전체', null)}${sizes.map(k => sbtn(k, `${pyOf(c, parseInt(k))}평${/분리형/.test(k) ? ' 분리형' : ''}`, cntS(k))).join('')}</div>
+      <div class="rt-hi">${hi('매매')}${hi('전세')}</div>
+      ${rows.length ? `<table class="rt-list"><tr><th>계약</th><th>일</th><th>가격</th><th>타입</th><th>거래동</th><th>층</th><th></th></tr>${list}</table>` : '<p class="ls-note">이 기간·조건의 실거래가 없습니다.</p>'}
+      <p class="ls-note" style="margin:8px 0 0">${info} · 줄에 마우스를 올리면 신규·갱신, 계약기간, 출처가 보여요 · 맨 오른쪽에서 가족간·분리형 표시</p>
+    </div>
+    <div class="card rt-side">
+      <h4 style="margin:0 0 6px">평형별 요약 <small class="ls-note" style="font-weight:400">가족간·특수 제외</small></h4>
+      ${sum ? `<table class="rt-sum"><tr><th>거래</th><th>평형</th><th>건</th><th>최근</th><th>최저~최고</th></tr>${sum}</table>` : '<p class="ls-note">-</p>'}
+      <button type="button" data-a="rtReload" style="margin-top:10px">국토부 다시 불러오기</button>
+      <p class="ls-note">부동산 앱 「거래현황」 화면을 복사해 위 붙여넣기 칸에 넣고 「정리하기」를 누르면 동까지 합쳐져요.</p>
+    </div></div>`;
 }
 
 // ================= 서버 저장 =================
@@ -1202,7 +1242,9 @@ function bind() {
     const v = e.target.closest('[data-view]');
     if (v) { S.view = v.dataset.view; save(); render(); return; }
     const rtt = e.target.closest('[data-rtt]');
-    if (rtt) { S.rtT = rtt.dataset.rtt; render(); return; }
+    if (rtt) { const t = rtt.dataset.rtt, ts = S.rtTs || ['매매', '전세', '월세']; S.rtTs = ts.includes(t) ? (ts.length > 1 ? ts.filter(x => x !== t) : ts) : [...ts, t]; render(); return; }
+    const rts = e.target.closest('[data-rts]');
+    if (rts) { const k = rts.dataset.rts, z = S.rtSz || []; S.rtSz = !k ? [] : z.includes(k) ? z.filter(x => x !== k) : [...z, k]; render(); return; }
     const rtp = e.target.closest('[data-rtp]');
     if (rtp) { S.rtP = +rtp.dataset.rtp; render(); return; }
     const ed = e.target.closest('[data-edit]');
