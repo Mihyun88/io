@@ -1025,7 +1025,7 @@ function markRows(c, rows) {
 }
 
 // ================= 최근 3개월 실거래 (매매·전세·월세) =================
-const RT_DAYS = 90, RT_TTL = 6 * 3600e3;
+const RT_DAYS = 90, RT_FETCH = 365, RT_TTL = 6 * 3600e3; // 매물 옆 비교는 3개월, 불러오기·실거래 탭은 1년
 let rtBusy = false, rtErr = '';
 const rtNames = c => [c.name, ...(OLD_NAMES[c.id] || []), ...String(c.aliases || '').split(',')].map(nz).filter(Boolean);
 const arr0 = it => it == null ? [] : Array.isArray(it) ? it : [it];
@@ -1036,8 +1036,8 @@ async function rtFetch(svc, lawd, ym) {
 }
 async function loadRT(cs) {
   if (typeof dataKey !== 'function' || typeof getJson !== 'function') throw new Error('실거래 조회 기능을 불러오지 못했습니다');
-  const now = new Date(), from = ymd(new Date(now - RT_DAYS * 864e5)), yms = [];
-  for (let k = 0; k <= 3; k++) { const m = new Date(now.getFullYear(), now.getMonth() - k, 1); yms.push(`${m.getFullYear()}${pad(m.getMonth() + 1)}`); }
+  const now = new Date(), from = ymd(new Date(now - RT_FETCH * 864e5)), yms = [];
+  for (let k = 0; k <= 12; k++) { const m = new Date(now.getFullYear(), now.getMonth() - k, 1); yms.push(`${m.getFullYear()}${pad(m.getMonth() + 1)}`); }
   const lawds = [...new Set(cs.map(c => c.lawd || '11440'))], got = {}, errs = [];
   await Promise.all(lawds.flatMap(l => yms.flatMap(ym => [['T', 'RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev'], ['R', 'RTMSDataSvcAptRent/getRTMSDataSvcAptRent']].map(async ([t, svc]) => {
     try { (got[l + t] = got[l + t] || []).push(...await rtFetch(svc, l, ym)); } catch (e) { errs.push((t === 'T' ? '매매 ' : '전월세 ') + e.message); }
@@ -1049,17 +1049,17 @@ async function loadRT(cs) {
     const rent = (got[l + 'R'] || []).filter(x => mine(x) && dt(x) >= from).map(x => ({ d: dt(x), f: +x.floor, a: +x.excluUseAr, dep: man(String(x.deposit)), mon: +String(x.monthlyRent || '0').replace(/\D/g, '') || 0,
       ct: String(x.contractType || '').trim(), term: String(x.contractTerm || '').trim(), pd: man(String(x.preDeposit || '')), pm: +String(x.preMonthlyRent || '').replace(/\D/g, '') || 0 }));
     const sort = a => a.sort((p, q) => q.d.localeCompare(p.d));
-    if (got[l + 'T'] || got[l + 'R']) c.rt = { at: Date.now(), trade: sort(trade), rent: sort(rent) };
+    if (got[l + 'T'] || got[l + 'R']) c.rt = { at: Date.now(), span: RT_FETCH, trade: sort(trade), rent: sort(rent) };
   }
   rtErr = errs.length ? errs[0] : '';
   save();
 }
 function ensureRT(cs) {
   if (rtBusy || typeof dataKey !== 'function' || typeof getJson !== 'function') return;
-  const stale = cs.filter(c => !c.rt || Date.now() - c.rt.at > RT_TTL);
+  const stale = cs.filter(c => !c.rt || c.rt.span !== RT_FETCH || Date.now() - c.rt.at > RT_TTL);
   if (!stale.length) return;
   rtBusy = true;
-  loadRT(stale).catch(e => { rtErr = e.message; }).finally(() => { rtBusy = false; stale.forEach(c => { if (!c.rt) c.rt = { at: Date.now(), trade: [], rent: [] }; }); render(); });
+  loadRT(stale).catch(e => { rtErr = e.message; }).finally(() => { rtBusy = false; stale.forEach(c => { if (!c.rt || c.rt.span !== RT_FETCH) c.rt = { at: Date.now(), span: RT_FETCH, trade: (c.rt || {}).trade || [], rent: (c.rt || {}).rent || [] }; }); render(); });
 }
 const rtKind = r => r.mon ? '월세' : '전세';
 const mmdd = d => d.slice(5).replace('-', '/');
@@ -1076,13 +1076,13 @@ function rtHint(u) {
   return `<div class="ls-note rt" title="최근 3개월 실거래 ${list.length}건\n${esc(all)}">실거래 ${one(list[0])}${list.length > 1 ? ` (${list.length}건)` : ''}${sd ? `<br>같은 동 ${one(sd)}` : ''}</div>`;
 }
 function rtHTML(c) {
-  const T = S.rtT || '전체', P = S.rtP || 90, since = ymd(new Date(Date.now() - P * 864e5));
+  const T = S.rtT || '전체', P = S.rtP || 365, since = ymd(new Date(Date.now() - P * 864e5));
   const seg = (k, v, t, cls) => `<button type="button" data-${k}="${v}" class="${(k === 'rtt' ? T : P) == v ? 'on' : ''} ${cls || ''}">${t}</button>`;
   const head = `<div class="ls-row" style="margin:0 0 8px;flex-wrap:wrap;gap:6px">
     ${seg('rtt', '전체', '전체')}${seg('rtt', '매매', '매매', 't-s')}${seg('rtt', '전세', '전세', 't-j')}${seg('rtt', '월세', '월세', 't-w')}
     <span style="width:10px"></span>${seg('rtp', 90, '3개월')}${seg('rtp', 180, '6개월')}${seg('rtp', 365, '1년')}
     <button type="button" data-a="rtReload">국토부 다시 불러오기</button></div>
-    <p class="ls-note" style="margin:0 0 8px">국토부 실거래(최근 3개월, 전월세는 동이 안 나옴)${c.hist && c.hist.length ? ` + 붙여넣은 거래내역 ${c.hist.length}건 (${c.hist[c.hist.length - 1].d} ~ ${c.hist[0].d})` : ''}${c.rt ? ` · 국토부 ${new Date(c.rt.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 조회` : rtBusy ? ' · 국토부 불러오는 중…' : ''}${rtErr ? ' · 국토부 오류: ' + esc(rtErr) : ''}<br>
+    <p class="ls-note" style="margin:0 0 8px">국토부 실거래(최근 1년, 전월세는 동이 안 나옴)${c.hist && c.hist.length ? ` + 붙여넣은 거래내역 ${c.hist.length}건 (${c.hist[c.hist.length - 1].d} ~ ${c.hist[0].d})` : ''}${c.rt ? ` · 국토부 ${new Date(c.rt.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 조회` : rtBusy ? ' · 국토부 불러오는 중…' : ''}${rtErr ? ' · 국토부 오류: ' + esc(rtErr) : ''}<br>
     부동산 앱 「거래현황」 화면(계약·일·가격·타입·거래동층)을 복사해 위 붙여넣기 칸에 넣고 「정리하기」를 누르면 동까지 합쳐져요.</p>`;
   const rows = rtRows(c).filter(r => r.d >= since && (T === '전체' || r.trade === T));
   const ok = rows.filter(r => !r.x && (!r.mk || r.mk === '분리형'));
@@ -1258,7 +1258,7 @@ function bind() {
       }
       if (a === 'delCx' && confirm(`${c.name} 단지를 브라우저에서 지울까요?`)) { delete S.cx[c.id]; S.cur = Object.keys(S.cx)[0]; save(); render(); }
       if (a === 'deals') { b.disabled = true; await checkDeals(); }
-      if (a === 'rtReload') { b.disabled = true; msg('실거래 불러오는 중…'); rtBusy = true; try { await loadRT([CX()]); } finally { rtBusy = false; } render(); msg(rtErr ? '일부 불러오지 못했습니다: ' + rtErr : '최근 3개월 실거래를 불러왔습니다'); }
+      if (a === 'rtReload') { b.disabled = true; msg('실거래 불러오는 중…'); rtBusy = true; try { await loadRT([CX()]); } finally { rtBusy = false; } render(); msg(rtErr ? '일부 불러오지 못했습니다: ' + rtErr : '최근 1년 실거래를 불러왔습니다'); }
       if (a === 'srvSave') { b.disabled = true; msg('서버 저장 중…'); await srvSave(); }
       if (a === 'srvLoad') { b.disabled = true; msg('불러오는 중…'); await srvLoad(); }
     } catch (err) { msg('실패: ' + (window.GS_FB ? GS_FB.err(err) : err.message)); }
