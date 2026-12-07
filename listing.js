@@ -983,9 +983,21 @@ async function srvSave() {
   const u = await GS_FB.login(), c = CX(), fs = window.firebase.firestore(), ts = window.firebase.firestore.FieldValue.serverTimestamp();
   const ds = dates(c);
   for (const d of ds) await fs.collection(COL).doc(docId(c, d)).set({ cx: c.id, kind: 'snap', date: d, data: JSON.stringify(c.snaps[d]), updatedAt: ts, by: u.email });
-  const cfg = { id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals, notes: c.notes, manual: c.manual };
+  const cfg = cfgOf(c);
   await fs.collection(COL).doc(`${c.id}__cfg`).set({ cx: c.id, kind: 'cfg', data: JSON.stringify(cfg), updatedAt: ts, by: u.email });
   msg(`서버에 저장했습니다 (${c.name} · ${ds.length}일치)`);
+}
+// 메모·우리 매물·배치도처럼 손으로 고친 것: 로그인돼 있으면 그 단지 설정만 바로 서버에 저장
+const cfgOf = c => ({ id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals, notes: c.notes, manual: c.manual });
+async function cfgSave(c) {
+  if (!(window.GS_FB && GS_FB.user && GS_FB.user() && window.firebase)) return false;
+  const fs = window.firebase.firestore(), ts = window.firebase.firestore.FieldValue.serverTimestamp();
+  await fs.collection(COL).doc(`${c.id}__cfg`).set({ cx: c.id, kind: 'cfg', data: JSON.stringify(cfgOf(c)), updatedAt: ts, by: GS_FB.user().email });
+  return true;
+}
+function autoSync(c, done) {
+  cfgSave(c).then(ok => msg(ok ? done + ' · 서버에도 저장됨' : done + ' (로그인 전이라 이 브라우저에만 저장 — 로그인 후 「서버 저장」)'))
+    .catch(e => msg(done + ' · 서버 저장 실패: ' + (window.GS_FB && GS_FB.err ? GS_FB.err(e) : e.message)));
 }
 async function srvLoad() {
   if (!window.GS_FB) throw new Error('서버 저장 기능을 불러오지 못했습니다');
@@ -1093,7 +1105,7 @@ function bind() {
             if (n.ho || n.partner || n.memo) c.notes[key] = n; else delete c.notes[key];
           }
         }
-        editKey = null; save(); render(); msg(a === 'noteDel' ? '지웠습니다' : '저장했습니다 (서버에도 남기려면 「서버 저장」)');
+        editKey = null; save(); render(); autoSync(c, a === 'noteDel' ? '지웠습니다' : '저장했습니다');
       }
       if (a === 'csv') csv();
       if (a === 'print') window.print();
@@ -1104,7 +1116,7 @@ function bind() {
         const id = 'cx' + Date.now().toString(36);
         S.cx[id] = blankCx({ id, name, lawd }); S.cur = id; save(); render();
       }
-      if (a === 'saveLayout') { c.layout = $l('lsLayout').value; c.aliases = $l('lsAlias').value.trim(); save(); render(); msg(`배치도 저장 (${layoutOf(c).length}개 라인)`); }
+      if (a === 'saveLayout') { c.layout = $l('lsLayout').value; c.aliases = $l('lsAlias').value.trim(); save(); render(); autoSync(c, `배치도 저장 (${layoutOf(c).length}개 라인)`); }
       if (a === 'delDate' && c.snaps[S.date] && confirm(`${c.name} ${S.date} 자료를 지울까요?`)) {
         delete c.snaps[S.date]; save(); render();
         if (window.GS_FB && GS_FB.user && GS_FB.user()) window.firebase.firestore().collection(COL).doc(docId(c, S.date)).delete().catch(() => {});
@@ -1119,7 +1131,7 @@ function bind() {
   });
   root.addEventListener('change', e => {
     const o = e.target.getAttribute('data-our');
-    if (o != null) { const p = o.indexOf('::'), c = S.cx[o.slice(0, p)] || CX(), k = o.slice(p + 2); if (e.target.checked) c.ours[k] = true; else delete c.ours[k]; save(); render(); return; }
+    if (o != null) { const p = o.indexOf('::'), c = S.cx[o.slice(0, p)] || CX(), k = o.slice(p + 2); if (e.target.checked) c.ours[k] = true; else delete c.ours[k]; save(); render(); autoSync(c, e.target.checked ? '우리 매물로 표시' : '우리 매물 표시 해제'); return; }
     if (e.target.dataset.rng) { render(); return; }
     if (e.target.dataset.a2 === 'group') { groupOn = e.target.checked; render(); return; }
     if (e.target.id === 'lsDate') { S.date = e.target.value || today(); render(); return; }
