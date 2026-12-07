@@ -22,6 +22,8 @@ const DEFAULT_CX = [
   { id: 'raemian', name: '마포래미안푸르지오', lawd: '11440' },
   { id: 'ipark', name: '마포아이파크포레', lawd: '11440' }
 ];
+// 예전 이름·다른 표기 (네이버·국토부 실거래에서 이 이름이 나와도 같은 단지로 본다)
+const OLD_NAMES = { grang: ['신촌그랑자이'] };
 // 기본 동호수 배치도 (사무실 배치도 사진에서 옮김 · 전용면적 타입). 「동호수 배치도」에서 고치면 그게 우선.
 const DEFAULT_LAYOUT = {
   grang: `# 마포그랑자이 (사무실 배치도 사진 기준)
@@ -281,13 +283,15 @@ function cleanLine(l) {
 // 텍스트 → 매물 광고 목록 (광고 1건 = 1개). 한 줄에 정보가 여러 개 붙어 있어도("아파트112E/84m², 12/27층, 남서향") 읽는다.
 function parseText(text, cxList) {
   const names = (cxList || []).map(c => nz(c.name)).filter(Boolean);
+  const alias = {}; (cxList || []).forEach(c => (OLD_NAMES[c.id] || []).concat(String(c.aliases || '').split(',')).map(nz).filter(Boolean).forEach(a => { alias[a] = nz(c.name); }));
   const out = [];
   let cur = null, pendingOwner = false;
   const push = () => { if (cur && cur.trade && cur.type) out.push(cur); cur = null; };
   const start = (name, dong, url) => {
     push();
     const nm = nz(name);
-    const cx = names.find(n => nm.includes(n) || (nm.length >= 3 && n.includes(nm))) || nm;
+    const old = Object.keys(alias).find(a => nm.includes(a));
+    const cx = names.find(n => nm.includes(n) || (nm.length >= 3 && n.includes(nm))) || (old && alias[old]) || nm;
     cur = { cxName: cx, dong: String(dong || '').toUpperCase(), trade: '', min: 0, max: 0, rent: 0, type: '', supply: 0, excl: 0, floor: null, band: '', total: 0, dir: '', desc: '', date: '', confirmed: false, owner: pendingOwner, agency: '', count: 1, url: url || '' };
     pendingOwner = false;
   };
@@ -636,7 +640,7 @@ function setHTML(c) {
     <textarea id="lsLayout" spellcheck="false">${esc(c.layout && c.layout.trim() ? c.layout : (DEFAULT_LAYOUT[c.id] || ''))}</textarea>
     <div class="ls-row"><button class="primary" data-a="saveLayout" type="button">배치도 저장</button><span class="ls-note">인식된 라인 ${L.length}개</span></div>
     <h4>실거래 조회 이름</h4>
-    <p class="ls-note">국토부 실거래에 단지 이름이 다르게 올라가 있으면 여기에 적어 주세요 (쉼표로 여러 개). 비워두면 「${esc(c.name)}」로 찾습니다.</p>
+    <p class="ls-note">국토부 실거래에 단지 이름이 다르게 올라가 있으면 여기에 적어 주세요 (쉼표로 여러 개). 비워두면 「${esc([c.name, ...(OLD_NAMES[c.id] || [])].join('」, 「'))}」로 찾습니다.</p>
     <input id="lsAlias" value="${esc(c.aliases)}" placeholder="${esc(c.name)}">
     <div class="ls-row"><button data-a="delDate" type="button">${S.date} 자료 지우기</button>${DEFAULT_CX.some(x => x.id === c.id) ? '' : '<button data-a="delCx" type="button">이 단지 삭제</button>'}</div></div>`;
 }
@@ -646,7 +650,7 @@ async function checkDeals() {
   const c = CX(), log = goneLog(c).filter(x => x.u.trade === '매매' && !c.deals[x.u.k]);
   if (!log.length) { msg('확인할 매매 매물이 없습니다'); return; }
   if (typeof dataKey !== 'function' || typeof getJson !== 'function') throw new Error('실거래 조회 기능을 불러오지 못했습니다');
-  const names = (c.aliases ? c.aliases.split(',') : [c.name]).map(nz).filter(Boolean);
+  const names = [c.name, ...(OLD_NAMES[c.id] || []), ...String(c.aliases || '').split(',')].map(nz).filter(Boolean);
   const months = new Set();
   log.forEach(x => { const d = new Date(x.last); for (let k = -1; k <= 1; k++) { const m = new Date(d.getFullYear(), d.getMonth() + k, 1); if (m <= new Date()) months.add(`${m.getFullYear()}${pad(m.getMonth() + 1)}`); } });
   msg(`실거래 조회 중… (${months.size}개월)`);
