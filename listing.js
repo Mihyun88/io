@@ -51,49 +51,82 @@ const priceText = u => (u.trade === '월세' ? `${W(u.min)}/${u.rent}` : (u.max 
 
 // ================= 붙여넣기 해석 =================
 const RX = {
-  head: /^(.+?)\s+([A-Za-z]?\d+[A-Za-z]?)동$/,
-  price: /^(매매|전세|월세|단기임대)\s+(\d.*)$/,
-  area: /(\d+)([A-Z]?)㎡\s*\(전용\s*([\d.]+)([A-Z]?)\)/,
-  floor: /^(저|중|고|\d+)\/(\d+)층$/,
-  dir: /^(남|북|동|서|남동|남서|북동|북서)향$/,
-  date: /^(확인매물|등록)\s+(\d{4})\.(\d{2})\.(\d{2})/,
-  cnt: /중개사\s*(\d+)곳/,
+  // "마포래미안푸르지오 307동", "마포프레스티지자이 105동", 오피스텔은 동 없이 이름만 나오기도 함
+  head: /^(.+?)\s*([A-Za-z]?\d+(?:-\d+)?[A-Za-z]?)동$/,
+  price: /^(매매|전세|월세|단기임대)\s*(\d.*)$/,
+  // 예전 화면: "80E㎡ (전용59.97E)"  /  새 화면: "112E/84m²", "35/23m²"
+  area: /(\d+(?:\.\d+)?)([A-Z]*)\s*(?:㎡|m²)?\s*\(\s*전용\s*([\d.]+)([A-Z]*)\s*\)/,
+  area2: /(\d+(?:\.\d+)?)([A-Z]*)\s*\/\s*(\d+(?:\.\d+)?)([A-Z]*)\s*(?:㎡|m²|m2)/,
+  floor: /^(저|중|고|\d+|B\d+)\s*\/\s*(\d+)\s*층$/,
+  dir: /^(남|북|동|서|남동|남서|북동|북서)향/,
+  date: /(확인매물|등록)\s*(\d{2,4})\.(\d{1,2})\.(\d{1,2})/,
+  cnt: /중개사\s*(\d+)\s*곳/,
   agency: /(공인중개사|중개법인|중개사무소)/,
   url: /fin\.land\.naver\.com\/articles\/(\d+)/
 };
+const KINDS = /^(아파트분양권|오피스텔분양권|아파트|오피스텔|분양권|재건축|주상복합|도시형생활주택)\s*/;
+const TAGS = /^(집주인|현장|관심매물|이미지\s*\d+\s*개|VR|NEW|새로운)\s*/;
 function cleanLine(l) {
   return l.replace(/\[[^\]]*\]\([^)]*\)/g, ' ') // 마크다운 링크 제거
     .replace(/^[\s*•\-·]+/, '').replace(/^관심매물\s*/, '').trim();
 }
-// 텍스트 → 매물 광고 목록 (광고 1건 = 1개)
+// 텍스트 → 매물 광고 목록 (광고 1건 = 1개). 한 줄에 정보가 여러 개 붙어 있어도("아파트112E/84m², 12/27층, 남서향") 읽는다.
 function parseText(text, cxList) {
-  const names = (cxList || []).map(c => nz(c.name));
+  const names = (cxList || []).map(c => nz(c.name)).filter(Boolean);
   const out = [];
-  let cur = null;
+  let cur = null, pendingOwner = false;
   const push = () => { if (cur && cur.trade && cur.type) out.push(cur); cur = null; };
+  const start = (name, dong, url) => {
+    push();
+    const nm = nz(name);
+    const cx = names.find(n => nm.includes(n) || (nm.length >= 3 && n.includes(nm))) || nm;
+    cur = { cxName: cx, dong: String(dong || '').toUpperCase(), trade: '', min: 0, max: 0, rent: 0, type: '', supply: 0, excl: 0, floor: null, band: '', total: 0, dir: '', desc: '', date: '', confirmed: false, owner: pendingOwner, agency: '', count: 1, url: url || '' };
+    pendingOwner = false;
+  };
+  const part = p => { // 쉼표로 나눈 조각 하나 해석. 알아들으면 true
+    let m;
+    p = p.trim();
+    if (!p) return true;
+    if ((m = p.match(RX.price)) && !cur.trade) { cur.trade = m[1]; Object.assign(cur, parsePrice(m[2])); return true; }
+    const q = p.replace(KINDS, '');
+    if ((m = q.match(RX.area)) || (m = q.match(RX.area2))) {
+      cur.supply = Math.round(+m[1]); cur.type = cur.supply + (m[2] || m[4] || ''); cur.excl = +m[3]; return true;
+    }
+    if ((m = p.match(RX.floor))) { cur.total = +m[2]; if (/^\d+$/.test(m[1])) cur.floor = +m[1]; else if (/^[저중고]$/.test(m[1])) cur.band = m[1]; else cur.band = '저'; return true; }
+    if ((m = p.match(RX.dir))) { cur.dir = m[1]; return true; }
+    if ((m = p.match(RX.date))) { const y = m[2].length === 2 ? '20' + m[2] : m[2]; cur.date = `${y}-${pad(+m[3])}-${pad(+m[4])}`; cur.confirmed = m[1] === '확인매물'; return true; }
+    if ((m = p.match(RX.cnt))) { cur.count = +m[1]; return true; }
+    if (p === '집주인') { cur.owner = true; return true; }
+    return false;
+  };
   for (const raw of String(text).split(/\r?\n/)) {
     const urlM = raw.match(RX.url);
-    const l = cleanLine(raw);
+    let l = cleanLine(raw);
     if (!l) { if (cur && urlM && !cur.url) cur.url = urlM[1]; continue; }
+    // 줄 앞에 붙은 표시(집주인·현장 등)를 떼어 낸다. 집주인 표시는 바로 뒤 매물 것으로 본다
+    let tagOwner = false, t;
+    while ((t = l.match(TAGS)) && t[0].length < l.length) { if (t[1] === '집주인') tagOwner = true; l = l.slice(t[0].length).trim(); }
     let m;
-    if ((m = l.match(RX.head)) && /[가-힣]/.test(m[1]) && !/분양|광고|비교/.test(m[1])) {
-      push();
-      const nm = nz(m[1]);
-      const cx = names.find(n => nm.includes(n) || n.includes(nm)) || nm;
-      cur = { cxName: cx, dong: m[2].toUpperCase(), trade: '', min: 0, max: 0, rent: 0, type: '', supply: 0, excl: 0, floor: null, band: '', total: 0, dir: '', desc: '', date: '', confirmed: false, owner: false, agency: '', count: 1, url: urlM ? urlM[1] : '' };
+    if ((m = l.match(RX.head)) && /[가-힣]{2,}/.test(m[1]) && !/분양|광고|비교|매물|중개사|층$/.test(m[1])) {
+      if (tagOwner) pendingOwner = true;
+      start(m[1], m[2], urlM && urlM[1]);
       continue;
     }
+    // 동 없는 오피스텔: 등록된 단지 이름만 있는 줄
+    const nl = nz(l);
+    if (names.some(n => nl === n) || (cur === null && names.some(n => nl === n))) {
+      if (tagOwner) pendingOwner = true;
+      start(l, '', urlM && urlM[1]);
+      continue;
+    }
+    if (tagOwner && cur && !cur.date) cur.owner = true;
     if (!cur) continue;
     if (urlM && !cur.url) cur.url = urlM[1];
-    if ((m = l.match(RX.price)) && !cur.trade) { cur.trade = m[1]; Object.assign(cur, parsePrice(m[2])); continue; }
-    if ((m = l.match(RX.area))) { cur.supply = +m[1]; cur.type = m[1] + (m[2] || m[4] || ''); cur.excl = +m[3]; continue; }
-    if ((m = l.match(RX.floor))) { cur.total = +m[2]; if (/\d/.test(m[1])) cur.floor = +m[1]; else cur.band = m[1]; continue; }
-    if ((m = l.match(RX.dir))) { cur.dir = m[1]; continue; }
-    if ((m = l.match(RX.date))) { cur.date = `${m[2]}-${m[3]}-${m[4]}`; cur.confirmed = m[1] === '확인매물'; continue; }
-    if ((m = l.match(RX.cnt))) { cur.count = +m[1]; continue; }
-    if (l === '집주인') { cur.owner = true; continue; }
     if (/^["“]/.test(l)) { cur.desc = l.replace(/^["“]|["”]$/g, ''); continue; }
-    if (!cur.agency && RX.agency.test(l) && !/등록했어요|보러가기/.test(l)) { cur.agency = l; continue; }
+    if (!cur.agency && RX.agency.test(l) && !/등록했어요|보러가기|협회/.test(l)) { cur.agency = l; continue; }
+    const parts = l.split(/\s*[,，](?!\d{3})\s*|\s*·\s*/); // "19억 5,000"의 쉼표는 자르지 않음
+    const hit = parts.map(part);
+    if (!hit.some(Boolean) && /^[^\d]{6,}$/.test(l) && !cur.desc && cur.trade && !RX.agency.test(l) && !/부동산|등록|펼치기|보기|아실|알터|텐컴즈|뱅크|이실장/.test(l)) cur.desc = l;
   }
   push();
   return out;
@@ -334,14 +367,14 @@ function bookHTML(c, d, cur, D) {
       const ag = isOurs(c, u) ? '<span class="tag o">우리</span>' : '';
       const agTxt = u.agencies.length ? u.agencies.map(a => a.replace(/공인중개사사무소|부동산중개법인/g, '')).join(', ') : '';
       return `<tr class="${isOurs(c, u) ? 'ours' : ''}"><td><input type="checkbox" data-our="${esc(u.k)}" ${isOurs(c, u) ? 'checked' : ''} ${u.ours ? 'disabled title="네이버에 우리 사무소 이름으로 올라간 매물"' : ''}></td>
-        <td>${esc(u.dong)}동</td><td class="ho ${g.sure ? 'sure' : 'maybe'}">${esc(g.text)}</td><td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
+        <td>${u.dong ? esc(u.dong) + '동' : '-'}</td><td class="ho ${g.sure ? 'sure' : 'maybe'}">${esc(g.text)}</td><td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
         <td>${esc(u.type)} · ${u.excl}㎡</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b></td><td>${st}</td>
         <td>${ag}${u.count > 1 ? `${u.count}곳 ` : ''}${esc(agTxt)}</td><td>${u.date ? u.date.slice(5) : ''}</td>
         <td class="d">${esc(u.desc.join(' / '))}${u.urls.length ? ` <a href="https://fin.land.naver.com/articles/${u.urls[0]}" target="_blank" rel="noopener">보기</a>` : ''}</td></tr>`;
     }).join('')}</table></div>
     ${L.length ? '' : `<p class="ls-note">호수 추정을 보려면 「동호수 배치도」에 동·라인·타입·향을 넣어 주세요.</p>`}`;
 }
-const unitLabel = (u, L) => { const g = guessHo(u, L); return `${u.dong}동 ${g.text || (u.floor ? u.floor + '층' : u.band + '층')} · ${u.type}(${u.excl}㎡) ${u.dir} · ${u.trade} ${priceText(u)}`; };
+const unitLabel = (u, L) => { const g = guessHo(u, L); return `${u.dong ? u.dong + '동 ' : ''}${g.text || (u.floor ? u.floor + '층' : u.band + '층')} · ${u.type}(${u.excl}㎡) ${u.dir} · ${u.trade} ${priceText(u)}`; };
 function chgHTML(c, d, pd, D) {
   if (!pd) return `<div class="card ls-note">비교할 이전 날짜가 없습니다. 내일 다시 붙여넣으면 ${d} 와 비교해 보여 드려요.</div>`;
   const L = layoutOf(c);
@@ -479,7 +512,7 @@ function doParse() {
   const text = $l('lsText').value;
   if (!text.trim()) { msg('붙여넣은 내용이 없습니다'); return; }
   const ads = parseText(text, Object.values(S.cx));
-  if (!ads.length) { msg('매물을 찾지 못했습니다. 네이버 부동산 매물 목록 화면 전체를 복사했는지 확인해 주세요.'); return; }
+  if (!ads.length) { msg('매물을 찾지 못했습니다. 네이버 매물 목록 화면 전체를 복사했는지 확인해 주세요. 계속 안 되면 붙여넣은 글을 Claude에게 보내 주세요 (화면 모양이 바뀐 것일 수 있어요).'); return; }
   // 붙여넣은 단지를 자동으로 고른다 (가장 많이 나온 이름)
   const cnt = {}; ads.forEach(a => { cnt[a.cxName] = (cnt[a.cxName] || 0) + 1; });
   const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0];
