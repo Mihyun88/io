@@ -673,14 +673,15 @@ function allHTML() {
 // 가격이 다른 광고가 묶였을 때: 최저가·최고가 올린 중개사
 const shortAg = a => String(a).replace(/공인중개사사무소|부동산중개법인|공인중개사|부동산중개|\(.*?\)/g, '').trim();
 function offerHTML(u) {
-  const o = (u.offers || []).slice().sort((a, b) => a.p - b.p);
-  if (o.length < 2 || o[0].p === o[o.length - 1].p) {
+  const o = (u.offers || []).slice().sort((a, b) => a.p - b.p || (a.r || 0) - (b.r || 0));
+  if (o.length < 2 || (o[0].p === o[o.length - 1].p && (o[0].r || 0) === (o[o.length - 1].r || 0))) {
     if (u.max > u.min && u.count > 1) return `<div class="ls-note" style="font-weight:400" title="네이버 목록에서 「매물목록 펼치기」를 누른 뒤 복사하면 중개사별 가격을 알 수 있어요">중개사별 가격 미확인</div>`;
     return '';
   }
   const lo = o[0], hi = o[o.length - 1];
-  const all = o.map(x => `${shortAg(x.ag)} ${W(x.p)}${x.r ? '/' + x.r : ''}`).join('\n');
-  return `<div class="ls-note" style="font-weight:400;line-height:1.35" title="${esc(all)}">최저 ${esc(shortAg(lo.ag))}<br>최고 ${esc(shortAg(hi.ag))}</div>`;
+  const pr = x => `${W(x.p)}${x.r ? '/' + x.r : ''}`;
+  const all = o.map(x => `${shortAg(x.ag)} ${pr(x)}`).join('\n');
+  return `<div class="ls-note" style="font-weight:400;line-height:1.35;white-space:nowrap" title="${esc(all)}">최저 ${pr(lo)} · ${esc(shortAg(lo.ag))}<br>최고 ${pr(hi)} · ${esc(shortAg(hi.ag))}</div>`;
 }
 // ================= 같은 집 묶기 (표시용) =================
 // 확인 호수 또는 확정 추정 호수가 같으면 '같은 집', 후보 라인이 겹치고 층이 맞으면 '같은 집일 수 있음'
