@@ -268,11 +268,12 @@ const RX = {
   // 예전 화면: "80E㎡ (전용59.97E)"  /  새 화면: "112E/84m²", "35/23m²"
   area: /(\d+(?:\.\d+)?)([A-Z]+\d?|)\s*(?:㎡|m²)?\s*\(\s*전용\s*([\d.]+)([A-Z]+\d?|)\s*\)/,
   area2: /(\d+(?:\.\d+)?)([A-Z]+\d?|)\s*\/\s*(\d+(?:\.\d+)?)([A-Z]+\d?|)\s*(?:㎡|m²|m2)/,
-  floor: /^(저|중|고|\d+|B\d+)\s*\/\s*(\d+)\s*층$/,
+  // "15/21층", "중/21층", "중층/21층", "중층", "15층"
+  floor: /^(저|중|고|\d+|B\d+)층?\s*(?:\/\s*(\d+)\s*층|층)$/,
   dir: /^(남|북|동|서|남동|남서|북동|북서)향/,
   date: /(확인매물|등록)\s*(\d{2,4})\.(\d{1,2})\.(\d{1,2})/,
   cnt: /중개사\s*(\d+)\s*곳/,
-  agency: /(공인중개사|중개법인|중개사무소)/,
+  agency: /(공인중개|중개법인|중개사무소|부동산중개)/,
   url: /fin\.land\.naver\.com\/articles\/(\d+)/
 };
 const KINDS = /^(아파트분양권|오피스텔분양권|아파트|오피스텔|분양권|재건축|주상복합|도시형생활주택)\s*/;
@@ -305,7 +306,7 @@ function parseText(text, cxList) {
     if ((m = q.match(RX.area)) || (m = q.match(RX.area2))) {
       cur.supply = Math.round(+m[1]); cur.type = cur.supply + (m[2] || m[4] || ''); cur.excl = +m[3]; return true;
     }
-    if ((m = p.match(RX.floor))) { cur.total = +m[2]; if (/^\d+$/.test(m[1])) cur.floor = +m[1]; else if (/^[저중고]$/.test(m[1])) cur.band = m[1]; else cur.band = '저'; return true; }
+    if ((m = p.match(RX.floor))) { cur.total = +m[2] || cur.total || 0; if (/^\d+$/.test(m[1])) cur.floor = +m[1]; else if (/^[저중고]$/.test(m[1])) cur.band = m[1]; else cur.band = '저'; return true; }
     if ((m = p.match(RX.dir))) { cur.dir = m[1]; return true; }
     if ((m = p.match(RX.date))) { const y = m[2].length === 2 ? '20' + m[2] : m[2]; cur.date = `${y}-${pad(+m[3])}-${pad(+m[4])}`; cur.confirmed = m[1] === '확인매물'; return true; }
     if ((m = p.match(RX.cnt))) { cur.count = +m[1]; return true; }
@@ -371,6 +372,8 @@ function mergeAds(ads) {
     }
     u.min = Math.min(u.min || a.min, a.min); u.max = Math.max(u.max, a.max); u.rent = u.rent || a.rent;
     if (a.agency && !u.agencies.includes(a.agency)) u.agencies.push(a.agency);
+    // 중개사별 가격 (최저가·최고가 올린 곳을 알기 위해)
+    if (a.agency && a.min) { u.offers = u.offers || []; if (!u.offers.some(o => o.ag === a.agency && o.p === a.min)) u.offers.push({ ag: a.agency, p: a.min, r: a.rent || 0 }); }
     u.count = Math.max(u.count, a.count); u.ads++;
     if (a.desc && !u.desc.includes(a.desc)) u.desc.push(a.desc);
     if (a.url && !u.urls.includes(a.url)) u.urls.push(a.url);
@@ -663,6 +666,18 @@ function allHTML() {
     <div><b>${by('매매')}</b><span>매매</span></div><div><b>${by('전세')}</b><span>전세</span></div><div><b>${by('월세')}</b><span>월세</span></div>
     <div class="new"><b>${all.filter(u => u._new).length}</b><span>오늘 신규</span></div></div>` + bookHTML(cs);
 }
+// 가격이 다른 광고가 묶였을 때: 최저가·최고가 올린 중개사
+const shortAg = a => String(a).replace(/공인중개사사무소|부동산중개법인|공인중개사|부동산중개|\(.*?\)/g, '').trim();
+function offerHTML(u) {
+  const o = (u.offers || []).slice().sort((a, b) => a.p - b.p);
+  if (o.length < 2 || o[0].p === o[o.length - 1].p) {
+    if (u.max > u.min && u.count > 1) return `<div class="ls-note" style="font-weight:400" title="네이버 목록에서 「매물목록 펼치기」를 누른 뒤 복사하면 중개사별 가격을 알 수 있어요">중개사별 가격 미확인</div>`;
+    return '';
+  }
+  const lo = o[0], hi = o[o.length - 1];
+  const all = o.map(x => `${shortAg(x.ag)} ${W(x.p)}${x.r ? '/' + x.r : ''}`).join('\n');
+  return `<div class="ls-note" style="font-weight:400;line-height:1.35" title="${esc(all)}">최저 ${esc(shortAg(lo.ag))}<br>최고 ${esc(shortAg(hi.ag))}</div>`;
+}
 function filterBar(all) {
   const sizes = [...new Set(all.map(u => String(Math.round(u.excl))).filter(x => +x))].sort((a, b) => a - b);
   const seg = (k, v, t) => `<button type="button" class="seg ${filt[k] === v ? 'on' : ''}" data-fk="${k}" data-fv="${v}">${t}</button>`;
@@ -710,7 +725,7 @@ function bookHTML(cs) {
       const memo = [n.partner && `🤝 ${n.partner}`, n.memo].filter(Boolean).join(' · ');
       const row = `<tr class="${isOurs(uc, u) ? 'ours' : ''}"><td><input type="checkbox" data-our="${esc(ek(u))}" ${isOurs(uc, u) ? 'checked' : ''} ${u.ours || u.manual ? 'disabled title="우리 매물"' : ''}></td>
         ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${u.dong ? esc(u.dong) + '동' : '-'}</td>${hoCell}<td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
-        <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b></td><td>${st}</td>
+        <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}</td><td>${esc(u.dir)}</td><td>${u.trade}</td><td class="r"><b>${priceText(u)}</b>${offerHTML(u)}</td><td>${st}</td>
         <td class="ag" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td>${u.date ? u.date.slice(5) : ''}</td>
         <td class="memo" title="${esc(memo)}"><button type="button" class="pen" data-edit="${esc(ek(u))}" title="호수·공동중개·메모 입력">✎</button><span class="clip" style="display:inline">${esc(memo)}</span></td></tr>`;
       return row + (editKey === ek(u) ? editRowHTML(uc, u, COLS) : '');
