@@ -6,7 +6,7 @@
 'use strict';
 const LS = 'gs_list';
 const COL = 'listbook';
-const OUR_NAME = /착한언니/;
+const OUR_NAME = /착한언니|신촌자이엘라/; // 우리 부동산 (마포그랑자이 착한언니 · 오피스텔 신촌자이엘라)
 const $l = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
@@ -729,7 +729,7 @@ function render() {
   $l('lsBody').innerHTML = h + cmpHTML();
 }
 const cxOf = (c, u) => (u && u.cx && S.cx[u.cx]) || c;
-const isOurs = (c, u) => u.ours || u.manual || !!cxOf(c, u).ours[u.k];
+const isOurs = (c, u) => u.ours || u.manual || (u.agencies || []).some(a => OUR_NAME.test(a)) || !!cxOf(c, u).ours[u.k];
 // 매물별 메모: 확인된 호수·공동중개 부동산·메모 (날짜가 바뀌어도 같은 매물이면 이어짐)
 const noteOf = (c, u) => (u.manual ? u : cxOf(c, u).notes[u.k]) || {};
 const floorFromHo = ho => { const m = String(ho || '').replace(/\D/g, '').match(/^(\d{1,2})(\d{2})$/); return m ? +m[1] : null; };
