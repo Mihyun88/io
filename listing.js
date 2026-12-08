@@ -356,6 +356,9 @@ function parseText(text, cxList, opi) {
     if (!cur.agency && RX.agency.test(l) && !/등록했어요|보러가기|협회/.test(l)) { cur.agency = l; continue; }
     const parts = l.split(/\s*[,，](?!\d{3})\s*|\s*·\s*/); // "19억 5,000"의 쉼표는 자르지 않음
     const hit = parts.map(part);
+    // 층·향이 다른 글자와 붙어 나와도 찾아낸다 (예: '25m² 12/22층 남향', '저층 · 남동향(거실)')
+    if (cur.trade && !cur.floor && !cur.band) { const f = l.match(/(?:^|[^\d/])(저|중|고|\d{1,3}|B\d)층?\s*\/\s*(\d{1,3})\s*층/) || l.match(/(?:^|[\s,·])(저|중|고|\d{1,2})층(?:$|[\s,·(])/); if (f) { cur.total = +f[2] || cur.total || 0; if (/^\d+$/.test(f[1])) cur.floor = +f[1]; else cur.band = /^[저중고]$/.test(f[1]) ? f[1] : '저'; hit.push(true); } }
+    if (cur.trade && !cur.dir && !/^["“]/.test(l)) { const d = l.match(/(?:^|[\s,·(])(남동|남서|북동|북서|남|북|동|서)향/); if (d) { cur.dir = d[1]; hit.push(true); } }
     if (!hit.some(Boolean) && /^[^\d]{6,}$/.test(l) && !cur.desc && cur.trade && !RX.agency.test(l) && !/부동산|등록|펼치기|보기|아실|알터|텐컴즈|뱅크|이실장/.test(l)) cur.desc = l;
   }
   push();
@@ -593,7 +596,7 @@ table.con-list .cl-u{white-space:nowrap}table.con-list .cl-c{width:56px;text-ali
 @media(max-width:700px){
   .ls-views{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}.ls-views button{flex:0 0 auto;padding:7px 10px}.ls-views .ls-note{display:none}
   .ls-top{flex-wrap:nowrap!important;overflow-x:auto;padding-bottom:4px}.ls-top button{flex:0 0 auto}
-  .mh{display:none}
+  .mh{display:none}.ls-tbl .mo{display:inline!important}
   .ls-tbl .ls-note.rt,.ls-tbl .gap,.ls-tbl .hist{white-space:normal!important}.mx{display:none}
   .ls-tbl table{font-size:12px}.ls-tbl td,.ls-tbl th{white-space:normal!important;padding:5px 4px!important}.ls-tbl td.r b{white-space:nowrap}
   .ls-kpi{grid-template-columns:repeat(3,1fr)!important;gap:6px!important}.ls-kpi>div{padding:8px!important}.ls-kpi b{font-size:18px!important}.ls-kpi span{font-size:11px!important}
@@ -643,6 +646,7 @@ table.con-list{width:100%;border-collapse:collapse;font-size:13px}table.con-list
 .segs .seg{border-radius:20px;padding:6px 14px;font-size:13px}.segs .seg small{opacity:.6;margin-left:2px}.segs .seg.zero{opacity:.45}
 .segs .seg.on{border-color:#16a37f;color:#16a37f;background:#e9f8f3;font-weight:700}
 .segs.fold{max-height:36px;overflow:hidden}.segs.fold .seg.zero:not(.on){display:none}
+.ls-tbl .mo{display:none}
 .segs .seg.fbtn{background:#f3f5f8;color:#3b6fd8;font-weight:700;border-style:dashed}
 .rng-card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#fff;max-width:560px;box-shadow:0 2px 6px rgba(0,0,0,.05)}
 .rng-box{margin-bottom:10px}.rng-h{display:flex;gap:6px;align-items:center;font-size:14px}.rng-h a{margin-left:auto;font-size:12px;color:var(--muted);text-decoration:none}
@@ -954,7 +958,7 @@ function bookHTML(cs) {
         (from != null ? `<span class="tag ${u.min < from ? 'dn' : 'u'}">${u.min < from ? '▼' : '▲'} ${W(Math.abs(u.min - from))}</span>` : '') +
         (u.owner ? '<span class="tag h">집주인 확인</span>' : '');
       const nf = floorFromHo(n.ho);
-      const fl = u.floor ? `${u.floor}${u.total ? '/' + u.total : ''}층` : nf ? `${nf}${u.total ? '/' + u.total : ''}층` : `${u.band}/${u.total}층`;
+      const fl = u.floor ? `${u.floor}${u.total ? '/' + u.total : ''}층` : nf ? `${nf}${u.total ? '/' + u.total : ''}층` : u.band ? `${u.band}${u.total ? '/' + u.total : ''}층` : '<span class="ls-note">-</span>';
       const hoCell = n.ho ? `<td class="ho ok" title="확인된 호수">✔ ${esc(String(n.ho).replace(/호$/, ''))}호</td>` : `<td class="ho ${g.sure ? 'sure' : 'maybe'}${g.vague ? ' vague' : ''}"${g.full ? ` title="후보: ${esc(g.full)}"` : ''}>${esc(g.text)}</td>`;
       const ag = isOurs(uc, u) ? '<span class="tag o">우리</span>' : '';
       const agList = u.agencies.map(a => a.replace(/공인중개사사무소|부동산중개법인|공인중개사/g, '').trim());
@@ -963,7 +967,7 @@ function bookHTML(cs) {
       const agShort = agList.length ? agList[0] + (cnt > 1 ? ` 외 ${cnt - 1}곳` : '') : (cnt > 1 ? `${cnt}곳` : '');
       const memo = [n.partner && `🤝 ${n.partner}`, n.memo].filter(Boolean).join(' · ');
       const row = `<tr class="${isOurs(uc, u) ? 'ours' : ''}${u._in ? ' gm' + (u._in === 'strong' ? ' gs' : ' gw') : ''}"><td class="mh"><input type="checkbox" data-our="${esc(ek(u))}" ${isOurs(uc, u) ? 'checked' : ''} ${u.ours || u.manual ? 'disabled title="우리 매물"' : ''}></td>
-        ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${opi ? esc(u.dong.slice(bldBase(u.dong).length).trim()) || '<span class="ls-note">〃</span>' : u.dong ? esc(DN(u.dong)) : '-'}</td>${hoCell}<td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
+        ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${opi ? esc(u.dong.slice(bldBase(u.dong).length).trim()) || '<span class="ls-note">〃</span>' : u.dong ? esc(DN(u.dong)) : '-'}</td>${hoCell}<td>${fl}${u.dir ? `<span class="mo ls-note"> ${esc(u.dir)}</span>` : ''}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
         <td>${esc(u.type)}<span class="mx">${u.excl ? ' · ' + u.excl + '㎡' : ''}</span>${unitTag(u) ? ' <span class="tag h" title="배치도에 분리형으로 적힌 타입">분리형</span>' : ''}</td><td class="mh">${esc(u.dir)}</td><td class="${TCLS[u.trade] || ''}"><b>${u.trade}</b></td><td class="r"><b class="${TCLS[u.trade] || ''}">${priceText(u)}</b>${gapHTML(u)}${offerHTML(u)}${rtHint(u)}</td><td>${st}${histHTML(u)}</td>
         <td class="ag mh" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td class="mh">${u.date ? u.date.slice(5) : ''}</td>
         <td class="memo" title="${esc(memo)}">${cmpBtn(u)}<button type="button" class="pen" data-edit="${esc(ek(u))}" title="호수·공동중개·메모 입력">✎</button><span class="clip" style="display:inline">${esc(memo)}</span></td></tr>`;
