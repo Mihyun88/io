@@ -1396,7 +1396,11 @@ function histInfo(u) {
 }
 function histHTML(u) {
   const h = histInfo(u); if (!h) return '';
-  return `<span class="hist${h.days >= 30 ? ' long' : ''}" title="${esc((h.partial ? '자료를 모으기 시작한 날부터 ' : '') + '이력: ' + h.tl)}">${h.days}일${h.partial ? '+' : ''}째${h.cuts ? ` · ▼${h.cuts}회` : ''}${h.ups ? ` · ▲${h.ups}회` : ''}</span>`;
+  // 처음 붙여넣은 날부터 있던 집은 언제 올라왔는지 모름 → 2주 넘게 본 뒤에만 「2주+ 광고 중」, 그 전엔 표시 안 함
+  const age = h.partial ? (h.days >= 14 ? `${h.days >= 60 ? Math.floor(h.days / 30) + '달' : Math.floor(h.days / 7) + '주'}+ 광고 중` : '') : (h.days >= 2 ? `${h.days}일째 광고` : '');
+  const bits = [age, h.cuts && `▼${h.cuts}회`, h.ups && `▲${h.ups}회`].filter(Boolean);
+  if (!bits.length) return '';
+  return `<span class="hist${h.days >= 30 ? ' long' : ''}" title="${esc((h.partial ? '자료를 모으기 시작한 날(' + h.first + ')부터 계속 있던 집이라 실제로 올라온 날은 더 이전 · ' : '처음 본 날 ' + h.first + ' · ') + '이력: ' + h.tl)}">${bits.join(' · ')}</span>`;
 }
 // ⑦ 시장 온도 (거래·평형별, 최근 7일)
 function tempOf(c, trade, size, sep) {
@@ -1536,7 +1540,7 @@ function cmpHTML() {
     ${row('단지', u => esc((S.cx[u.cx] || {}).name || ''))}${row('동 · 층', u => `${esc(DN(u.dong))} ${floorTxt(u)}`)}
     ${row('평형', u => `${pyOf(S.cx[u.cx], Math.floor(u.excl || 0))}평 <span class="ls-note">${u.excl}㎡ ${esc(u.type)}</span>${sepOf(u) ? ' <span class="rt-b sep">분리형</span>' : ''}`)}${row('향', u => esc(u.dir || '-'))}
     ${row('거래 · 가격', u => `<b class="${TCLS[u.trade]}">${u.trade} ${priceText(u)}</b>`)}${row('실거래 대비', u => { const g = gapOf(u); return g ? `<b style="color:${g.pct <= -3 ? '#1e7e34' : g.pct >= 3 ? '#c0392b' : 'inherit'}">${pctTxt(g.pct)}</b> <span class="ls-note">중간값 ${W(g.ref.med)}</span>` : '<span class="ls-note">실거래 부족</span>'; })}
-    ${row('광고 기간', u => { const h = histInfo(u); return h ? `${h.days}일${h.partial ? '+' : ''}${h.cuts ? ` · 가격 ${h.cuts}번 내림` : ''}` : '-'; })}
+    ${row('광고 기간', u => { const h = histInfo(u); return h ? `${h.partial ? (h.days >= 14 ? Math.floor(h.days / 7) + '주 넘게' : '아직 모름') : h.days + '일째'}${h.cuts ? ` · 가격 ${h.cuts}번 내림` : ''}` : '-'; })}
     ${row('중개사 (내부용)', u => `<span class="ls-note">${esc(agOf(u).join(', '))}${agMore(u) ? ` 외 ${agMore(u)}곳` : ''}</span>`)}
     </table></div>
     <h4 style="margin:12px 0 4px">손님에게 보낼 글 <span class="ls-note" style="font-weight:400">중개사 이름·정확한 호수는 빠져 있어요</span></h4>
@@ -1621,7 +1625,7 @@ function conHTML(c) {
     </div>
     <h4 style="margin:10px 0 4px">광고 중인 집 (싼 순)</h4>
     ${list.length ? `<table class="con-list">${list.slice(0, 40).map(u => { const g = guessHo(u, L), n = noteOf(c, u); return `<tr class="${isOurs(c, u) ? 'ours' : ''}"><td class="cl-u"><b>${esc(DN(u.dong))} ${floorTxt(u)}</b>${u._new ? ' <span class="tag n">신규</span>' : ''}<br><span class="ls-note">${esc(n.ho ? n.ho + '호✔' : g.sure ? g.text : '')} ${esc(u.dir || '')}${size ? '' : ' · ' + pyOf(c, Math.floor(u.excl || 0)) + '평'}${isOurs(c, u) ? ' · 우리' : ''}</span></td>
-      <td class="r"><b class="${TCLS[u.trade]}">${priceText(u)}</b>${gapHTML(u)}<div class="ls-note">${histHTML(u)} · 중개사 ${Math.max(u.count || 0, (u.agencies || []).length)}곳</div></td><td class="cl-c">${cmpBtn(u)}</td></tr>`; }).join('')}</table>${list.length > 40 ? `<p class="ls-note">외 ${list.length - 40}건 — 조건을 좁혀 보세요</p>` : ''}` : '<p class="ls-note">조건에 맞는 광고가 없어요.</p>'}
+      <td class="r"><b class="${TCLS[u.trade]}">${priceText(u)}</b>${gapHTML(u)}<div class="ls-note">${[histHTML(u), `중개사 ${Math.max(u.count || 0, (u.agencies || []).length)}곳`].filter(Boolean).join(' · ')}</div></td><td class="cl-c">${cmpBtn(u)}</td></tr>`; }).join('')}</table>${list.length > 40 ? `<p class="ls-note">외 ${list.length - 40}건 — 조건을 좁혀 보세요</p>` : ''}` : '<p class="ls-note">조건에 맞는 광고가 없어요.</p>'}
     <h4 style="margin:12px 0 4px">최근 실거래</h4>
     ${deals.length ? `<table class="con-list">${deals.map(r => `<tr${r.mk ? ' class="rtm"' : ''}><td>${r.d.slice(2).replace(/-/g, '.')}</td><td>${esc(r.dong ? DN(r.dong) + ' ' : '')}${r.f}층 <span class="ls-note">${size ? '' : pyOf(c, sizeOfA(r.a)) + '평'}</span></td><td class="r"><b class="${TCLS[r.trade]}">${rtPrice(r)}</b>${r.ct === '갱신' ? ' <span class="rt-b">갱신</span>' : ''}${r.mk ? ` <span class="rt-b">${esc(r.mk)}</span>` : ''}</td></tr>`).join('')}</table>` : '<p class="ls-note">실거래가 없어요.</p>'}
   </div>`;
