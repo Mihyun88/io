@@ -973,8 +973,7 @@ function bookHTML(cs) {
       const uc = S.cx[u.cx] || c, L = layoutOf(uc);
       const g = guessHo(u, L), from = u._from, n = noteOf(uc, u);
       const st = (u.manual ? '<span class="tag m">직접 등록</span>' : '') + (u._new ? '<span class="tag n">신규</span>' : '') +
-        (from != null ? `<span class="tag ${u.min < from ? 'dn' : 'u'}">${u.min < from ? '▼' : '▲'} ${W(Math.abs(u.min - from))}</span>` : '') +
-        (u.owner ? '<span class="tag h">집주인 확인</span>' : '');
+        (from != null ? `<span class="tag ${u.min < from ? 'dn' : 'u'}">${u.min < from ? '▼' : '▲'} ${W(Math.abs(u.min - from))}</span>` : '');
       const nf = floorFromHo(n.ho);
       const fl = u.floor ? `${u.floor}${u.total ? '/' + u.total : ''}층` : nf ? `${nf}${u.total ? '/' + u.total : ''}층` : u.band ? `${u.band}${u.total ? '/' + u.total : ''}층` : '<span class="ls-note">-</span>';
       const hoCell = n.ho ? `<td class="ho ok" title="확인된 호수">✔ ${esc(String(n.ho).replace(/호$/, ''))}호</td>` : `<td class="ho ${g.sure ? 'sure' : 'maybe'}${g.vague ? ' vague' : ''}"${g.full ? ` title="후보: ${esc(g.full)}"` : ''}>${esc(g.text)}</td>`;
