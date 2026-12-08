@@ -642,6 +642,8 @@ table.con-list{width:100%;border-collapse:collapse;font-size:13px}table.con-list
 .segs{display:flex;gap:6px;flex-wrap:wrap}
 .segs .seg{border-radius:20px;padding:6px 14px;font-size:13px}.segs .seg small{opacity:.6;margin-left:2px}.segs .seg.zero{opacity:.45}
 .segs .seg.on{border-color:#16a37f;color:#16a37f;background:#e9f8f3;font-weight:700}
+.segs.fold{max-height:36px;overflow:hidden}.segs.fold .seg.zero:not(.on){display:none}
+.segs .seg.fbtn{background:#f3f5f8;color:#3b6fd8;font-weight:700;border-style:dashed}
 .rng-card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#fff;max-width:560px;box-shadow:0 2px 6px rgba(0,0,0,.05)}
 .rng-box{margin-bottom:10px}.rng-h{display:flex;gap:6px;align-items:center;font-size:14px}.rng-h a{margin-left:auto;font-size:12px;color:var(--muted);text-decoration:none}
 .rng-l{color:#16a37f;font-weight:700}
@@ -892,9 +894,12 @@ function filterBar(all, c) {
   const subK = u => { const n = subOf(S.cx[u.cx], u.dong); return n ? u.cx + '|' + n : ''; }, subN = cnt(subK, 'subs'), subs = [...new Set(all.map(subK).filter(Boolean))].sort();
   const chip = (k, v, t, n) => `<button type="button" class="seg ${filt[k].includes(v) ? 'on' : ''}${n ? '' : ' zero'}" data-fm="${k}" data-fv="${esc(v)}">${t} <small>${n || 0}</small></button>`;
   const allChip = (k, t) => `<button type="button" class="seg ${filt[k].length ? '' : 'on'}" data-fm="${k}" data-fv="">${t}</button>`;
-  const chips = (cxIds.length > 1 ? `<div class="segs">${allChip('cxs', '전체 단지')}${cxIds.map(id => chip('cxs', id, esc(S.cx[id].name), cxN[id])).join('')}</div>` : '') +
-    (subs.length ? `<div class="segs">${allChip('subs', isOpi(c) && cxIds.length < 2 ? '전체 건물' : '단지 전체')}${subs.map(k => { const [id, n] = k.split('|'); return chip('subs', k, (cxIds.length > 1 ? esc(S.cx[id].name) + ' ' : '') + esc(n), subN[k]); }).join('')}</div>` : '') +
-    (sizes.length > 1 ? `<div class="segs">${allChip('sizes', '전체 평형')}${sizes.map(k => chip('sizes', k, `${parseInt(k)}㎡${/분리형/.test(k) ? ' 분리형' : ''}${pyeong(k) ? ' · ' + pyeong(k) : ''}`, sizeN[k])).join('')}</div>` : '');
+  const fo = S.fold = S.fold || {};
+  const row = (k, all1, items) => { if (items.length <= 8) return `<div class="segs">${all1}${items.join('')}</div>`;
+    const open = !!fo[k]; if (!open) items = items.filter(x => x.includes('seg on')).concat(items.filter(x => !x.includes('seg on'))); return `<div class="segs${open ? '' : ' fold'}">${all1}<button type="button" class="seg fbtn" data-fold="${k}">${open ? '접기 ▴' : `펼치기 ▾ <small>${items.length}</small>`}</button>${items.join('')}</div>`; };
+  const chips = (cxIds.length > 1 ? row('cxs', allChip('cxs', '전체 단지'), cxIds.map(id => chip('cxs', id, esc(S.cx[id].name), cxN[id]))) : '') +
+    (subs.length ? row('subs', allChip('subs', isOpi(c) && cxIds.length < 2 ? '전체 건물' : '단지 전체'), subs.map(k => { const [id, n] = k.split('|'); return chip('subs', k, (cxIds.length > 1 ? esc(S.cx[id].name) + ' ' : '') + esc(n), subN[k]); })) : '') +
+    (sizes.length > 1 ? row('sizes', allChip('sizes', '전체 평형'), sizes.map(k => chip('sizes', k, `${parseInt(k)}㎡${/분리형/.test(k) ? ' 분리형' : ''}${pyeong(k) ? ' · ' + pyeong(k) : ''}`, sizeN[k]))) : '');
   const seg = (k, v, t) => `<button type="button" class="seg ${filt[k] === v ? 'on' : ''}" data-fk="${k}" data-fv="${v}">${t}</button>`;
   const slider = (key, st, label) => { const r = rangeOf(st, filt[key]); return `<div class="rng-box"><div class="rng-h"><b>${label}</b> <span class="rng-l" data-rl="${key}">${rangeLabel(st, filt[key])}</span> <a href="#" data-a="rngReset" data-k="${key}">↺ 초기화</a></div>
       <div class="rng"><div class="rng-track"></div><input type="range" min="0" max="${st.v.length - 1}" step="1" value="${r[0]}" data-rng="${key}" data-i="0"><input type="range" min="0" max="${st.v.length - 1}" step="1" value="${r[1]}" data-rng="${key}" data-i="1"></div>
@@ -1709,6 +1714,8 @@ function bind() {
   root.addEventListener('click', async e => {
     const cx = e.target.closest('[data-cx]');
     if (cx) { S.cur = cx.dataset.cx; editKey = null; save(); render(); return; }
+    const fd = e.target.closest('[data-fold]');
+    if (fd) { S.fold = S.fold || {}; S.fold[fd.dataset.fold] = !S.fold[fd.dataset.fold]; save(); render(); return; }
     const fm = e.target.closest('[data-fm]');
     if (fm) { const k = fm.dataset.fm, v = fm.dataset.fv; filt[k] = !v ? [] : filt[k].includes(v) ? filt[k].filter(x => x !== v) : [...filt[k], v]; render(); return; }
     const fk = e.target.closest('[data-fk]');
