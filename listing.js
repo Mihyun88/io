@@ -1694,16 +1694,51 @@ function csv() {
 }
 
 // ================= 이벤트 =================
+// 같은 날 또 붙여넣으면: 이미 있는 집은 합치고(중개사·가격 추가), 새 집만 더한다
+let lastPaste = null;
+function joinUnit(a, b) {
+  a.min = Math.min(a.min || b.min, b.min || a.min); a.max = Math.max(a.max || 0, b.max || 0); a.rent = a.rent || b.rent;
+  (b.agencies || []).forEach(x => { if (!a.agencies.includes(x)) a.agencies.push(x); });
+  (b.offers || []).forEach(o => { a.offers = a.offers || []; if (!a.offers.some(x => x.ag === o.ag && x.p === o.p && (x.r || 0) === (o.r || 0))) a.offers.push(o); });
+  (b.desc || []).forEach(x => { if (!a.desc.includes(x)) a.desc.push(x); });
+  (b.urls || []).forEach(x => { if (!a.urls.includes(x)) a.urls.push(x); });
+  a.count = Math.max(a.count || 0, b.count || 0, a.agencies.length); a.ads = Math.max(a.ads || 0, b.ads || 0);
+  if (b.date > a.date) a.date = b.date;
+  a.owner = a.owner || b.owner; a.ours = a.ours || b.ours;
+  if (!a.dir && b.dir) a.dir = b.dir; if (!a.total && b.total) a.total = b.total;
+  return a;
+}
+function addDay(c, units) {
+  const old = c.snaps[S.date];
+  lastPaste = { cx: c.id, date: S.date, units: units.map(u => ({ ...u })) };
+  if (!old || !old.length) { c.snaps[S.date] = units; return { had: false, n: units.length }; }
+  const out = old.map(u => ({ ...u, agencies: [...(u.agencies || [])], offers: [...(u.offers || [])], desc: [...(u.desc || [])], urls: [...(u.urls || [])] }));
+  let same = 0, add = 0;
+  for (const u of units) {
+    // 같은 키 → 같은 집. 저/중/고로만 나온 광고는 숫자 층 광고와 맞으면 같은 집
+    const t = out.find(x => x.k === u.k) || out.find(x => sameUnit(x, u));
+    if (t) { if (u.floor && !t.floor) { t.floor = u.floor; t.band = u.band; t.k = u.k; } joinUnit(t, u); same++; }
+    else { out.push(u); add++; }
+  }
+  c.snaps[S.date] = out;
+  return { had: true, n: out.length, same, add, before: old.length };
+}
+function dayMsg(c, r, ads, extra) {
+  const el = $l('lsMsg'); if (!el) return;
+  const head = `${esc(c.name)} ${S.date}: 광고 ${ads}건`;
+  el.innerHTML = r.had
+    ? `${head} 붙여넣음 → 기존 ${r.before}건에 <b>새로 ${r.add}건 추가</b> (겹친 ${r.same}건은 합침) · 지금 ${r.n}건${extra || ''} <a href="#" data-a="replaceDay" title="오늘 자료를 방금 붙여넣은 것만으로 바꿈">↺ 방금 것으로 통째로 바꾸기</a>`
+    : `${head} → 매물 ${r.n}건으로 정리${extra || ''}`;
+}
 function parseOpi(text) {
   const ads = parseText(text, [], true);
   if (!ads.length) { msg('오피스텔 매물을 찾지 못했습니다. 네이버 매물 목록 화면 전체를 복사했는지 확인해 주세요.'); return; }
   const c = S.cx.opi || (S.cx.opi = blankCx(DEFAULT_CX.find(x => x.id === 'opi')));
-  const units = mergeAds(ads), had = !!c.snaps[S.date];
-  c.snaps[S.date] = units;
+  const r = addDay(c, mergeAds(ads));
   S.cur = 'opi'; if (S.view === 'set') S.view = 'book';
   save(); $l('lsText').value = ''; render();
-  const bs = new Set(units.map(u => bldBase(u.dong)));
-  msg(`오피스텔 ${S.date}: 광고 ${ads.length}건 → 매물 ${units.length}건 · 건물 ${bs.size}곳${had ? ' (같은 날 자료를 새로 바꿈)' : ''}${cliNewNote(c.id)}`);
+  const bs = new Set(c.snaps[S.date].map(u => bldBase(u.dong)));
+  dayMsg(c, r, ads.length, ` · 건물 ${bs.size}곳${esc(cliNewNote(c.id))}`);
   if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {});
 }
 function doParse() {
@@ -1727,12 +1762,10 @@ function doParse() {
     c = S.cx[id] = blankCx({ id, name: top, lawd: '11440' });
   }
   S.cur = c.id;
-  const units = mergeAds(ads.filter(a => a.cxName === top));
-  const had = !!c.snaps[S.date];
-  c.snaps[S.date] = units;
+  const r = addDay(c, mergeAds(ads.filter(a => a.cxName === top)));
   save(); $l('lsText').value = ''; S.view = 'book'; render();
   const other = ads.length - ads.filter(a => a.cxName === top).length;
-  msg(`${c.name} ${S.date}: 광고 ${ads.length - other}건 → 매물 ${units.length}건으로 정리${had ? ' (같은 날 자료를 새로 바꿈)' : ''}${other ? ` · 다른 단지 광고 ${other}건은 뺐어요` : ''}${cliNewNote(c.id)}`);
+  dayMsg(c, r, ads.length - other, `${other ? ` · 다른 단지 광고 ${other}건은 뺐어요` : ''}${esc(cliNewNote(c.id))}`);
   if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {});
 }
 function bind() {
@@ -1776,6 +1809,7 @@ function bind() {
     let c = CX();
     try {
       if (a === 'parse') doParse();
+      if (a === 'replaceDay') { e.preventDefault(); const L = lastPaste; if (L && S.cx[L.cx] && confirm(`${S.cx[L.cx].name} ${L.date} 자료를 방금 붙여넣은 ${L.units.length}건으로 바꿀까요? (그 전에 붙여넣은 것은 빠져요)`)) { S.cx[L.cx].snaps[L.date] = L.units; S.cur = L.cx; save(); render(); msg(`${S.cx[L.cx].name} ${L.date}: 방금 붙여넣은 ${L.units.length}건으로 바꿨어요`); if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {}); } }
       if (a === 'cmpShow') { S.showCmp = true; render(); }
       if (a === 'cmpHide') { S.showCmp = false; render(); }
       if (a === 'cmpClear') { S.cmp = []; S.showCmp = false; save(); render(); }
