@@ -1711,6 +1711,7 @@ function joinUnit(a, b) {
 function addDay(c, units) {
   const old = c.snaps[S.date];
   lastPaste = { cx: c.id, date: S.date, units: units.map(u => ({ ...u })) };
+  S.undo = { cx: c.id, date: S.date, units: old ? old : null, what: '붙여넣기' }; // 바로 전 상태 (되돌리기용)
   if (!old || !old.length) { c.snaps[S.date] = units; return { had: false, n: units.length }; }
   const out = old.map(u => ({ ...u, agencies: [...(u.agencies || [])], offers: [...(u.offers || [])], desc: [...(u.desc || [])], urls: [...(u.urls || [])] }));
   let same = 0, add = 0;
@@ -1727,7 +1728,7 @@ function dayMsg(c, r, ads, extra) {
   const el = $l('lsMsg'); if (!el) return;
   const head = `${esc(c.name)} ${S.date}: 광고 ${ads}건`;
   el.innerHTML = r.had
-    ? `${head} 붙여넣음 → 기존 ${r.before}건에 <b>새로 ${r.add}건 추가</b> (겹친 ${r.same}건은 합침) · 지금 ${r.n}건${extra || ''} <a href="#" data-a="replaceDay" title="오늘 자료를 방금 붙여넣은 것만으로 바꿈">↺ 방금 것으로 통째로 바꾸기</a>`
+    ? `${head} 붙여넣음 → 기존 ${r.before}건에 <b>새로 ${r.add}건 추가</b> (겹친 ${r.same}건은 합침) · 지금 ${r.n}건${extra || ''} <a href="#" data-a="undoDay" title="이번 붙여넣기 전으로">↶ 되돌리기</a> · <a href="#" data-a="replaceDay" title="목록 전체를 한 번에 붙여넣었을 때만: 오늘 자료를 방금 것만으로 바꿈">방금 것만 남기기</a>`
     : `${head} → 매물 ${r.n}건으로 정리${extra || ''}`;
 }
 function parseOpi(text) {
@@ -1809,7 +1810,16 @@ function bind() {
     let c = CX();
     try {
       if (a === 'parse') doParse();
-      if (a === 'replaceDay') { e.preventDefault(); const L = lastPaste; if (L && S.cx[L.cx] && confirm(`${S.cx[L.cx].name} ${L.date} 자료를 방금 붙여넣은 ${L.units.length}건으로 바꿀까요? (그 전에 붙여넣은 것은 빠져요)`)) { S.cx[L.cx].snaps[L.date] = L.units; S.cur = L.cx; save(); render(); msg(`${S.cx[L.cx].name} ${L.date}: 방금 붙여넣은 ${L.units.length}건으로 바꿨어요`); if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {}); } }
+      if (a === 'replaceDay') { e.preventDefault(); const L = lastPaste; if (L && S.cx[L.cx]) { const cur = S.cx[L.cx].snaps[L.date] || [];
+        if (confirm(`지금 ${cur.length}건 → 방금 붙여넣은 ${L.units.length}건만 남기고 나머지 ${Math.max(0, cur.length - L.units.length)}건쯤은 빠져요.\n\n그날 목록 전체를 방금 한 번에 붙여넣었을 때만 쓰세요. 바꿀까요? (잘못 눌러도 「되돌리기」 가능)`)) {
+          S.undo = { cx: L.cx, date: L.date, units: cur, what: '통째로 바꾸기' }; S.cx[L.cx].snaps[L.date] = L.units; S.cur = L.cx; save(); render();
+          const el = $l('lsMsg'); el.innerHTML = `${esc(S.cx[L.cx].name)} ${L.date}: 방금 붙여넣은 ${L.units.length}건으로 바꿨어요 <a href="#" data-a="undoDay">↶ 되돌리기 (${cur.length}건으로)</a>`;
+          if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {}); } } }
+      if (a === 'undoDay') { e.preventDefault(); const U = S.undo; if (U && S.cx[U.cx]) { const now = S.cx[U.cx].snaps[U.date] || [];
+          if (U.units && U.units.length) S.cx[U.cx].snaps[U.date] = U.units; else delete S.cx[U.cx].snaps[U.date];
+          S.undo = { cx: U.cx, date: U.date, units: now, what: '되돌리기' }; S.cur = U.cx; save(); render();
+          const el = $l('lsMsg'); el.innerHTML = `${esc(S.cx[U.cx].name)} ${U.date}: ${esc(U.what)} 전으로 되돌렸어요 (${(U.units || []).length}건) <a href="#" data-a="undoDay">↷ 다시 하기</a>`;
+          if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {}); } }
       if (a === 'cmpShow') { S.showCmp = true; render(); }
       if (a === 'cmpHide') { S.showCmp = false; render(); }
       if (a === 'cmpClear') { S.cmp = []; S.showCmp = false; save(); render(); }
