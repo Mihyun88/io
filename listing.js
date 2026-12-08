@@ -573,6 +573,18 @@ table.rt-list td{white-space:nowrap;padding:7px 4px;border-bottom:1px solid #f0f
 table.rt-sum{width:100%;border-collapse:collapse;font-size:13px}table.rt-sum th{font-weight:400;color:#889;font-size:12px;text-align:left;border-bottom:1px solid #e5e8ee;padding:4px}table.rt-sum td{white-space:nowrap;padding:6px 4px;border-bottom:1px solid #f0f1f4}
 select.mk{font-size:11px;padding:1px 2px;width:54px;color:#889}select.mk.on{color:#7a5a00}
 .t-s{color:#2f55d4}.t-j{color:#e5533b}.t-w{color:#18a23a}
+.gap{font-size:11px;font-weight:400;color:#667;white-space:nowrap}.gap.cheap{color:#1e7e34;font-weight:700}.gap.high{color:#c0392b}
+.hist{display:inline-block;font-size:11px;color:#667;white-space:nowrap;margin-left:2px}.hist.long{color:#b25d00;font-weight:700}
+.cmpb{font-size:11px;padding:1px 5px;margin-right:3px;border-radius:10px;white-space:nowrap}.cmpb.on{background:#2f55d4;color:#fff;border-color:#2f55d4}
+.cmpbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#1f2328;color:#fff;border-radius:24px;padding:8px 10px 8px 18px;display:flex;gap:8px;align-items:center;z-index:50;box-shadow:0 4px 16px rgba(0,0,0,.25);font-size:14px}
+.ls-modal{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:60;display:flex;justify-content:center;align-items:flex-start;padding:30px 10px;overflow:auto}.ls-modal-box{max-width:1100px;width:100%}
+table.cmpt th{white-space:nowrap;background:#f6f7f9;text-align:left}table.cmpt td{min-width:130px}
+.temp{font-size:12px;font-weight:700}.temp.hot{color:#c0392b}.temp.cold{color:#2f55d4}
+.con{max-width:760px}.con-top{display:flex;gap:6px;margin-bottom:6px}.con-top button,.con-top button.on{border:0!important;background:none!important;font-size:17px;font-weight:800;opacity:.3;padding:2px 6px}.con-top button.on{opacity:1}
+.con-sz{display:flex;gap:2px;background:#f2f5fb;border-radius:6px;padding:4px;overflow-x:auto}.con-sz button,.con-sz button.on{border:0!important;background:none!important;color:#99a;display:flex;flex-direction:column;align-items:center;padding:3px 10px;font-weight:700}.con-sz button.on{color:#2f55d4!important}.con-sz small{font-size:10px;font-weight:400}
+.con-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px;margin:8px 0}.con-sum>div{background:#f8f9fb;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column}.con-sum span{font-size:12px;color:#778}.con-sum b{font-size:18px}.con-sum small{font-size:11px;color:#778}
+table.con-list{width:100%;border-collapse:collapse;font-size:13px}table.con-list td{padding:7px 4px;border-bottom:1px solid #eef0f3;vertical-align:middle}table.con-list b{font-size:15px}
+.card.cli{margin-top:8px}tr.newrow td{background:#f0fbf3}
 .ls-ana{margin:6px 0 4px;padding-left:18px;font-size:13px;line-height:1.6}.ls-ana li{margin:2px 0}
 .ls-views{display:flex;gap:6px;margin:6px 0 10px;flex-wrap:wrap}
 .ls-views button.on{background:#1f2328;color:#fff;border-color:#1f2328}
@@ -665,21 +677,23 @@ function render() {
   const ds = dates(c);
   const d = c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop();
   ensureRT(isAll() ? Object.values(S.cx) : [c]);
-  if (isAll()) { $l('lsBody').innerHTML = allHTML(); return; }
-  const views = [['book', '매물장'], ['chg', '광고 분석'], ['gone', '거래 추정'], ['rt', '최근 실거래'], ['set', '동호수 배치도']];
+  if (isAll()) { $l('lsBody').innerHTML = allHTML() + cmpHTML(); return; }
+  const views = [['book', '매물장'], ['con', '📞 상담'], ['chg', '광고 분석'], ['gone', '거래 추정'], ['rt', '최근 실거래'], ['cli', '👥 손님'], ['set', '동호수 배치도']];
   let h = `<div class="ls-views">${views.map(([k, t]) => `<button type="button" data-view="${k}" class="${S.view === k ? 'on' : ''}">${t}</button>`).join('')}
     <span class="ls-note" style="align-self:center;margin-left:8px">${esc(c.name)} · 저장된 날짜 ${ds.length}일${ds.length ? ` (${ds[0]} ~ ${ds[ds.length - 1]})` : ''}</span></div>`;
   if (S.view === 'set') h += setHTML(c);
   else if (S.view === 'rt') h += rtHTML(c);
+  else if (S.view === 'con') h += conHTML(c);
+  else if (S.view === 'cli') h += cliHTML();
   else if (!d) h += `<div class="card ls-note">아직 ${esc(c.name)} 매물이 없습니다. 네이버 부동산에서 ${esc(c.name)} 매물 목록을 복사해 위에 붙여넣고 「정리하기」를 누르세요.</div>`;
   else {
     const cur = c.snaps[d], pd = prevDate(c, d), D = diff(pd ? c.snaps[pd] : null, cur);
     h += kpiHTML(c, d, pd, cur, D);
     if (S.view === 'book') h += bookHTML([c]);
-    if (S.view === 'chg') h += chgHTML(c, d, pd, D);
+    if (S.view === 'chg') h += chgHTML(c, d, pd, D) + compHTML(c) + tempHTML(c) + shareHTML(c) + reportHTML(c);
     if (S.view === 'gone') h += goneHTML(c);
   }
-  $l('lsBody').innerHTML = h;
+  $l('lsBody').innerHTML = h + cmpHTML();
 }
 const cxOf = (c, u) => (u && u.cx && S.cx[u.cx]) || c;
 const isOurs = (c, u) => u.ours || u.manual || !!cxOf(c, u).ours[u.k];
@@ -722,7 +736,7 @@ function kpiHTML(c, d, pd, cur, D) {
 }
 function rowsFilter(c, list, skip) { // skip: 칩 개수 셀 때 그 칩 줄만 빼고 거름
   const since = filt.period ? ymd(new Date(Date.now() - filt.period * 864e5)) : '';
-  return list.filter(u => (!filt.trade || u.trade === filt.trade) &&
+  return list.filter(u => (!filt.cheap || isCheap(u)) && (!filt.trade || u.trade === filt.trade) &&
     (!since || (u.date && u.date >= since)) &&
     (!filt.trade || inRange(u.min, priceStep(), filt.p)) &&
     (filt.trade !== '월세' || inRange(u.rent, STEPS.rent, filt.r)) &&
@@ -866,7 +880,8 @@ function filterBar(all, c) {
       <select data-f="who"><option value="">우리+타사</option><option value="ours" ${filt.who === 'ours' ? 'selected' : ''}>우리 매물</option><option value="other" ${filt.who === 'other' ? 'selected' : ''}>타사 매물</option></select>
       <input data-f="q" placeholder="검색 (동·중개사·메모)" value="${esc(filt.q)}">
       <button type="button" data-a="addMine">+ 매물 직접 등록</button>
-      <label class="ls-note" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-a2="group" ${groupOn ? 'checked' : ''} style="width:auto"> 같은 집 묶어 보기</label>`;
+      <label class="ls-note" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-a2="group" ${groupOn ? 'checked' : ''} style="width:auto"> 같은 집 묶어 보기</label>
+      <label class="ls-note" style="display:inline-flex;gap:4px;align-items:center" title="같은 평형 최근 3개월 실거래 중간값보다 5% 넘게 싼 집 (저층 제외)"><input type="checkbox" data-a2="cheap" ${filt.cheap ? 'checked' : ''} style="width:auto"> 급매 후보만</label>`;
 }
 function bookHTML(cs) {
   const multi = cs.length > 1, c = cs[0];
@@ -896,9 +911,9 @@ function bookHTML(cs) {
       const memo = [n.partner && `🤝 ${n.partner}`, n.memo].filter(Boolean).join(' · ');
       const row = `<tr class="${isOurs(uc, u) ? 'ours' : ''}${u._in ? ' gm' + (u._in === 'strong' ? ' gs' : ' gw') : ''}"><td><input type="checkbox" data-our="${esc(ek(u))}" ${isOurs(uc, u) ? 'checked' : ''} ${u.ours || u.manual ? 'disabled title="우리 매물"' : ''}></td>
         ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${u.dong ? esc(u.dong) + '동' : '-'}</td>${hoCell}<td>${fl}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
-        <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}${unitTag(u) ? ' <span class="tag h" title="배치도에 분리형으로 적힌 타입">분리형</span>' : ''}</td><td>${esc(u.dir)}</td><td class="${TCLS[u.trade] || ''}"><b>${u.trade}</b></td><td class="r"><b class="${TCLS[u.trade] || ''}">${priceText(u)}</b>${offerHTML(u)}${rtHint(u)}</td><td>${st}</td>
+        <td>${esc(u.type)}${u.excl ? ' · ' + u.excl + '㎡' : ''}${unitTag(u) ? ' <span class="tag h" title="배치도에 분리형으로 적힌 타입">분리형</span>' : ''}</td><td>${esc(u.dir)}</td><td class="${TCLS[u.trade] || ''}"><b>${u.trade}</b></td><td class="r"><b class="${TCLS[u.trade] || ''}">${priceText(u)}</b>${gapHTML(u)}${offerHTML(u)}${rtHint(u)}</td><td>${st}${histHTML(u)}</td>
         <td class="ag" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td>${u.date ? u.date.slice(5) : ''}</td>
-        <td class="memo" title="${esc(memo)}"><button type="button" class="pen" data-edit="${esc(ek(u))}" title="호수·공동중개·메모 입력">✎</button><span class="clip" style="display:inline">${esc(memo)}</span></td></tr>`;
+        <td class="memo" title="${esc(memo)}">${cmpBtn(u)}<button type="button" class="pen" data-edit="${esc(ek(u))}" title="호수·공동중개·메모 입력">✎</button><span class="clip" style="display:inline">${esc(memo)}</span></td></tr>`;
       return row + (editKey === ek(u) ? editRowHTML(uc, u, COLS) : '');
     }).join('')}</table></div>
     ${multi || layoutOf(c).length ? '' : `<p class="ls-note">호수 추정을 보려면 「동호수 배치도」에 동·라인·타입·향을 넣어 주세요.</p>`}`;
@@ -1080,7 +1095,13 @@ function importDeals(list) {
 }
 const TCLS = { 매매: 't-s', 전세: 't-j', 월세: 't-w' };
 // 국토부 실거래 + 붙여넣은 거래내역을 하나로 (같은 거래는 합쳐서 동을 채움)
+const RTC = new Map();
 function rtRows(c) {
+  const sig = [c.rt && c.rt.at, (c.rt && c.rt.trade.length) || 0, (c.hist || []).length, JSON.stringify(c.rtMark || {}).length, JSON.stringify(c.rtRule || []), (c.layout || '').length].join('|');
+  const hit = RTC.get(c.id); if (hit && hit.sig === sig) return hit.rows;
+  const rows = rtRowsRaw(c); RTC.set(c.id, { sig, rows }); return rows;
+}
+function rtRowsRaw(c) {
   const out = [], rt = c.rt || { trade: [], rent: [] }, used = new Set();
   rt.trade.forEach(r => out.push({ d: r.d, dong: r.dong, f: r.f, a: r.a, trade: '매매', p: r.p, mon: 0, x: r.x, src: 'g' }));
   rt.rent.forEach(r => out.push({ d: r.d, dong: '', f: r.f, a: r.a, trade: r.mon ? '월세' : '전세', p: r.dep, mon: r.mon, ct: r.ct, term: r.term, pd: r.pd, pm: r.pm, src: 'g' }));
@@ -1223,9 +1244,298 @@ function rtHTML(c) {
     <div class="card rt-side">
       <h4 style="margin:0 0 6px">평형별 요약 <small class="ls-note" style="font-weight:400">가족간·특수 제외</small></h4>
       ${sum ? `<table class="rt-sum"><tr><th>거래</th><th>평형</th><th>건</th><th>최근</th><th>최저~최고</th></tr>${sum}</table>` : '<p class="ls-note">-</p>'}
+      ${gapTableHTML(c)}
       <button type="button" data-a="rtReload" style="margin-top:10px">국토부 다시 불러오기</button>
       <p class="ls-note">부동산 앱 「거래현황」 화면을 복사해 위 붙여넣기 칸에 넣고 「정리하기」를 누르면 동까지 합쳐져요.</p>
     </div></div>`;
+}
+
+// ================= 컨설팅 도구: 실거래 대비·이력·상담·비교표·경쟁·점유율·시장 온도·손님·갭·주간 리포트 =================
+const median = a => { if (!a.length) return 0; const v = a.slice().sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2); };
+const sepOf = u => (u.cx && unitTag(u)) ? '분리형' : '';
+const curDate = c => { const ds = dates(c); return c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop(); };
+const pctTxt = p => (p > 0 ? '+' : '') + p.toFixed(1).replace(/\.0$/, '') + '%';
+// ② 같은 평형·거래의 최근 실거래 기준 (월세는 보증금·월세가 섞여 비교하지 않음)
+function refOf(c, trade, size, sep, days) {
+  if (!c || trade === '월세') return null;
+  const since = ymd(new Date(Date.now() - (days || 90) * 864e5));
+  const rows = rtRows(c).filter(r => !r.x && r.trade === trade && sizeOfA(r.a) === size && (sep ? r.mk === '분리형' : !r.mk) && r.d >= since);
+  const v = rows.map(r => r.p);
+  return v.length ? { med: median(v), lo: Math.min(...v), hi: Math.max(...v), n: v.length, rows } : null;
+}
+const isLow = u => u.floor ? u.floor <= 3 : u.band === '저';
+function gapOf(u) {
+  const c = S.cx[u.cx]; if (!c || !u.excl || !u.min) return null;
+  const ref = refOf(c, u.trade, Math.floor(u.excl), sepOf(u));
+  if (!ref || ref.n < 2) return null;
+  return { pct: (u.min - ref.med) / ref.med * 100, ref };
+}
+const isCheap = u => { const g = gapOf(u); return !!g && g.pct <= -5 && !isLow(u); };
+function gapHTML(u) {
+  const g = gapOf(u); if (!g) return '';
+  const cls = g.pct <= -5 ? 'cheap' : g.pct >= 5 ? 'high' : '';
+  return `<div class="gap ${cls}" title="같은 평형 최근 3개월 실거래 ${g.ref.n}건 · 중간값 ${W(g.ref.med)} (${W(g.ref.lo)} ~ ${W(g.ref.hi)})${isLow(u) ? ' · 저층이라 싼 것일 수 있음' : ''}">실거래 대비 ${pctTxt(g.pct)}${isCheap(u) ? ' <span class="tag n">급매 후보</span>' : ''}</div>`;
+}
+// ③ 집별 이력: 날짜를 이어 처음 본 날·가격 변동·중개사 수
+const HIST = new Map();
+function histOf(c, d) {
+  if (!c || !d) return new Map();
+  const ds = dates(c).filter(x => x <= d).slice(-90), sig = ds.join(',') + '|' + ds.map(x => c.snaps[x].length).join(',');
+  const hit = HIST.get(c.id); if (hit && hit.sig === sig) return hit.map;
+  let map = new Map();
+  ds.forEach((x, i) => {
+    const cur = c.snaps[x], nm = new Map();
+    const pt = u => ({ d: x, p: u.min, r: u.rent || 0, n: Math.max(u.count || 0, (u.agencies || []).length) });
+    if (i === 0) cur.forEach(u => nm.set(u.k, { first: x, partial: true, trail: [pt(u)] }));
+    else {
+      const D = diff(c.snaps[ds[i - 1]], cur), prevMap = map;
+      const byA = new Map(c.snaps[ds[i - 1]].map(u => [u, prevMap.get(u.k)]));
+      D.pairs.forEach(p => { const h = byA.get(p.a) || { first: x, trail: [] }; const t = h.trail.slice(); const last = t[t.length - 1]; const q = pt(p.b); if (!last || last.p !== q.p || last.r !== q.r || last.n !== q.n) t.push(q); nm.set(p.b.k, { first: h.first, partial: h.partial, trail: t }); });
+      D.added.forEach(u => nm.set(u.k, { first: x, trail: [pt(u)] }));
+    }
+    map = nm;
+  });
+  HIST.set(c.id, { sig, map });
+  return map;
+}
+function histInfo(u) {
+  const c = S.cx[u.cx]; if (!c || u.manual) return null;
+  const d = curDate(c), h = histOf(c, d).get(u.k); if (!h) return null;
+  const days = daysBetween(h.first, d) + 1;
+  let cuts = 0, ups = 0; for (let i = 1; i < h.trail.length; i++) { if (h.trail[i].p < h.trail[i - 1].p) cuts++; else if (h.trail[i].p > h.trail[i - 1].p) ups++; }
+  const tl = h.trail.map(t => `${t.d.slice(5)} ${u.trade === '월세' ? W(t.p) + '/' + t.r : W(t.p)} (중개사 ${t.n}곳)`).join(' → ');
+  return { days, partial: h.partial, cuts, ups, first: h.first, tl, start: h.trail[0].p };
+}
+function histHTML(u) {
+  const h = histInfo(u); if (!h) return '';
+  return `<span class="hist${h.days >= 30 ? ' long' : ''}" title="${esc((h.partial ? '자료를 모으기 시작한 날부터 ' : '') + '이력: ' + h.tl)}">${h.days}일${h.partial ? '+' : ''}째${h.cuts ? ` · ▼${h.cuts}회` : ''}${h.ups ? ` · ▲${h.ups}회` : ''}</span>`;
+}
+// ⑦ 시장 온도 (거래·평형별, 최근 7일)
+function tempOf(c, trade, size, sep) {
+  const d = curDate(c); if (!d) return null;
+  const ds = dates(c).filter(x => x <= d), from = ymd(new Date(new Date(d) - 7 * 864e5));
+  const fit = u => u.trade === trade && Math.floor(u.excl || 0) === size && (sepOf({ ...u, cx: c.id }) === (sep || ''));
+  const cur = c.snaps[d].filter(fit);
+  let neu = 0, gone = 0, cuts = 0, days = 0;
+  for (let i = 1; i < ds.length; i++) { if (ds[i] <= from) continue; const D = diff(c.snaps[ds[i - 1]], c.snaps[ds[i]]); days++; neu += D.added.filter(fit).length; gone += D.gone.filter(fit).length; cuts += D.moved.filter(x => fit(x.u) && x.u.min < x.from).length; }
+  const H = histOf(c, d), ages = cur.map(u => { const h = H.get(u.k); return h ? daysBetween(h.first, d) + 1 : 0; }).filter(Boolean);
+  const since30 = ymd(new Date(Date.now() - 30 * 864e5));
+  const deals30 = rtRows(c).filter(r => !r.x && !(r.mk && r.mk !== '분리형') && r.trade === trade && sizeOfA(r.a) === size && r.d >= since30).length;
+  let v = '자료 부족', cls = '';
+  if (days >= 2) {
+    const cutR = cur.length ? cuts / cur.length : 0;
+    if (gone > neu * 1.2 && cutR < 0.1) { v = '매도자 우위 · 물건이 줄어드는 중'; cls = 'hot'; }
+    else if (neu > gone * 1.2 || cutR >= 0.15) { v = '매수자 우위 · 물건이 쌓이거나 가격 조정 중'; cls = 'cold'; }
+    else v = '보합';
+  }
+  return { n: cur.length, neu, gone, cuts, days, avgAge: ages.length ? Math.round(ages.reduce((a, b) => a + b, 0) / ages.length) : 0, deals30, v, cls };
+}
+const sizesOf = c => { const d = curDate(c), m = {}; (d ? c.snaps[d] : []).forEach(u => { const k = u.trade + '|' + Math.floor(u.excl || 0) + '|' + sepOf({ ...u, cx: c.id }); if (u.excl) m[k] = (m[k] || 0) + 1; }); return Object.keys(m).map(k => { const [t, s, sep] = k.split('|'); return { t, s: +s, sep, n: m[k] }; }).sort((a, b) => ({ 매매: 0, 전세: 1, 월세: 2 })[a.t] - ({ 매매: 0, 전세: 1, 월세: 2 })[b.t] || a.s - b.s); };
+function tempHTML(c) {
+  const rows = sizesOf(c).filter(x => x.n >= 2).map(x => ({ ...x, T: tempOf(c, x.t, x.s, x.sep) })).filter(x => x.T);
+  if (!rows.length) return '';
+  return `<div class="card"><h3 style="margin-top:0">🌡 시장 온도 <span class="ls-note" style="font-weight:400">최근 7일 · 매일 붙여넣을수록 정확해져요</span></h3><div class="ls-tbl"><table>
+    <tr><th>거래</th><th>평형</th><th>광고 중</th><th>7일 신규</th><th>7일 빠짐</th><th>가격 내림</th><th>평균 광고 일수</th><th>30일 실거래</th><th>판단</th></tr>
+    ${rows.map(x => `<tr><td><b class="${TCLS[x.t]}">${x.t}</b></td><td>${pyOf(c, x.s)}평 <span class="ls-note">${x.s}㎡</span>${x.sep ? ' <span class="rt-b sep">분리형</span>' : ''}</td><td class="r">${x.T.n}</td><td class="r">${x.T.neu}</td><td class="r">${x.T.gone}</td><td class="r">${x.T.cuts}</td><td class="r">${x.T.avgAge ? x.T.avgAge + '일' : '-'}</td><td class="r">${x.T.deals30}</td><td><span class="temp ${x.T.cls}">${x.T.v}</span></td></tr>`).join('')}</table></div></div>`;
+}
+// ⑤ 우리 매물 경쟁 감지
+function compHTML(c) {
+  const d = curDate(c); if (!d) return '';
+  const ours = c.snaps[d].filter(u => isOurs(c, { ...u, cx: c.id }));
+  if (!ours.length) return `<div class="card"><h3 style="margin-top:0">🛡 우리 매물 경쟁</h3><p class="ls-note">우리 매물로 표시된 게 없어요. 매물장에서 「우리」 칸을 체크하면 다른 중개사와 겹치는지 봐 드려요.</p></div>`;
+  const L = layoutOf(c);
+  const rows = ours.map(u => {
+    const others = agOf(u).filter(n => !OUR_NAME.test(n)), extra = agMore(u);
+    const mine = (u.offers || []).filter(o => OUR_NAME.test(o.ag)).map(o => o.p), myP = mine.length ? Math.min(...mine) : u.min;
+    const cheaper = (u.offers || []).filter(o => !OUR_NAME.test(o.ag) && o.p < myP).sort((a, b) => a.p - b.p);
+    return { u, others, extra, myP, cheaper };
+  }).sort((a, b) => b.cheaper.length - a.cheaper.length || (b.others.length + b.extra) - (a.others.length + a.extra));
+  const nComp = rows.filter(x => x.others.length || x.extra).length, nCheap = rows.filter(x => x.cheaper.length).length;
+  return `<div class="card"><h3 style="margin-top:0">🛡 우리 매물 경쟁 <span class="ls-note" style="font-weight:400">우리 ${ours.length}건 중 다른 중개사도 광고 ${nComp}건 · 우리보다 싸게 광고 ${nCheap}건</span></h3>
+    <div class="ls-tbl"><table><tr><th>매물</th><th>거래</th><th>우리 가격</th><th>같이 광고하는 곳</th><th>우리보다 싸게</th></tr>
+    ${rows.map(x => `<tr class="ours"><td>${esc(unitLabel(x.u, L).split(' · ').slice(0, 2).join(' · '))}</td><td><b class="${TCLS[x.u.trade]}">${x.u.trade}</b></td><td class="r"><b>${x.u.trade === '월세' ? W(x.myP) + '/' + (x.u.rent || '') : W(x.myP)}</b></td>
+      <td>${x.others.length || x.extra ? esc(x.others.join(', ')) + (x.extra ? ` <span class="ls-note">외 ${x.extra}곳</span>` : '') : '<span class="ls-note">우리만 광고</span>'}</td>
+      <td>${x.cheaper.length ? x.cheaper.map(o => `<span style="color:#c0392b">${esc(shortAg(o.ag))} ${W(o.p)} (−${W(x.myP - o.p)})</span>`).join('<br>') : ''}</td></tr>`).join('')}</table></div>
+    <p class="ls-note">같이 광고하는 곳이 있으면 집주인이 여러 곳에 내놓은 매물이에요. 우리보다 싸게 올린 곳이 있으면 가격 조정 이야기가 있었는지 확인해 보세요.</p></div>`;
+}
+// ⑥ 중개사 점유율 추이 (주 단위, 그 주 마지막 날 기준)
+function shareHTML(c) {
+  const ds = dates(c); if (ds.length < 2) return '';
+  const wk = d => { const t = new Date(d), w = (t.getDay() + 6) % 7; t.setDate(t.getDate() - w); return ymd(t); };
+  const last = {}; ds.forEach(d => { last[wk(d)] = d; });
+  const weeks = Object.keys(last).sort().slice(-8).map(w => ({ w, d: last[w] }));
+  const cnt = weeks.map(x => { const m = {}; let tot = 0; c.snaps[x.d].forEach(u => { tot++; agOf(u).forEach(n => { m[n] = (m[n] || 0) + 1; }); }); return { ...x, m, tot }; });
+  const lastC = cnt[cnt.length - 1], names = Object.keys(lastC.m).sort((a, b) => lastC.m[b] - lastC.m[a]);
+  const top = names.slice(0, 12); names.filter(n => OUR_NAME.test(n) && !top.includes(n)).forEach(n => top.push(n));
+  const rank = names.findIndex(n => OUR_NAME.test(n)) + 1;
+  return `<div class="card"><h3 style="margin-top:0">📊 중개사 점유율 추이 <span class="ls-note" style="font-weight:400">주마다 마지막으로 붙여넣은 날 기준 · 광고한 집 수 (전체 매물 중 %)${rank ? ` · 우리 ${rank}위 / ${names.length}곳` : ''}</span></h3>
+    <div class="ls-tbl"><table><tr><th>중개사</th>${cnt.map(x => `<th class="r">${x.d.slice(5)}</th>`).join('')}<th class="r">지난주 대비</th></tr>
+    ${top.map(n => { const v = cnt.map(x => x.m[n] || 0), dlt = v.length > 1 ? v[v.length - 1] - v[v.length - 2] : 0; return `<tr${OUR_NAME.test(n) ? ' class="ours"' : ''}><td>${esc(n)}</td>${cnt.map((x, i) => `<td class="r">${v[i] || ''}${v[i] ? ` <span class="ls-note">${Math.round(v[i] / x.tot * 100)}%</span>` : ''}</td>`).join('')}<td class="r" style="color:${dlt > 0 ? '#1e7e34' : dlt < 0 ? '#c0392b' : '#999'}">${dlt > 0 ? '+' + dlt : dlt || ''}</td></tr>`; }).join('')}
+    <tr><td class="ls-note">전체 매물</td>${cnt.map(x => `<td class="r ls-note">${x.tot}</td>`).join('')}<td></td></tr></table></div></div>`;
+}
+// ⑩ 주간 리포트 (손님 안내·블로그용 글)
+function weeklyReport(c) {
+  const d = curDate(c); if (!d) return '';
+  const ds = dates(c).filter(x => x <= d), wkAgo = ymd(new Date(new Date(d) - 7 * 864e5)), pd = ds.filter(x => x <= wkAgo).pop() || ds[0];
+  const cur = c.snaps[d], prev = c.snaps[pd];
+  const by = (arr, t) => arr.filter(u => u.trade === t).length;
+  let neu = 0, gone = 0, sold = 0, cuts = [];
+  for (let i = 1; i < ds.length; i++) { if (ds[i] <= pd) continue; const D = diff(c.snaps[ds[i - 1]], c.snaps[ds[i]]); neu += D.added.length; gone += D.gone.length; sold += D.gone.filter(u => goneVerdict(c, u, ds[i - 1]).k !== 'exp').length; D.moved.forEach(x => { if (x.u.min < x.from) cuts.push((x.u.min - x.from) / x.from * 100); }); }
+  const L = [];
+  L.push(`[${c.name} 주간 시장 리포트] ${pd.slice(5).replace('-', '/')} ~ ${d.slice(5).replace('-', '/')}`);
+  L.push('');
+  L.push(`■ 광고 중인 매물 ${cur.length}건 (지난주 ${prev.length}건, ${cur.length - prev.length >= 0 ? '+' : ''}${cur.length - prev.length}) · 매매 ${by(cur, '매매')} / 전세 ${by(cur, '전세')} / 월세 ${by(cur, '월세')}`);
+  if (pd !== d) L.push(`■ 이번 주 새로 나온 집 ${neu}건 · 광고가 내려간 집 ${gone}건 (거래·계약 추정 ${sold}건)`);
+  if (cuts.length) L.push(`■ 가격을 내린 집 ${cuts.length}건 (평균 ${pctTxt(cuts.reduce((a, b) => a + b, 0) / cuts.length)})`);
+  L.push('');
+  L.push('■ 평형별 호가 (최저 ~ 중간)');
+  sizesOf(c).filter(x => x.t !== '월세').forEach(x => { const us = cur.filter(u => u.trade === x.t && Math.floor(u.excl || 0) === x.s && sepOf({ ...u, cx: c.id }) === x.sep && u.min); if (!us.length) return; const v = us.map(u => u.min); L.push(`  · ${pyOf(c, x.s)}평${x.sep ? '(분리형)' : ''} ${x.t}: ${W(Math.min(...v))} ~ ${W(median(v))} (${us.length}건)`); });
+  const since = ymd(new Date(Date.now() - 30 * 864e5)), rr = rtRows(c).filter(r => !r.x && !r.mk && r.d >= since && r.trade !== '월세');
+  if (rr.length) {
+    L.push(''); L.push('■ 최근 30일 실거래');
+    const g = {}; rr.forEach(r => { const k = r.trade + '|' + sizeOfA(r.a); (g[k] = g[k] || []).push(r); });
+    Object.keys(g).sort().forEach(k => { const [t, s] = k.split('|'), a = g[k]; L.push(`  · ${pyOf(c, +s)}평 ${t} ${a.length}건 · 최근 ${W(a[0].p)} (${a[0].d.slice(5).replace('-', '/')}${a[0].f ? ', ' + a[0].f + '층' : ''})${a.length > 1 ? ` · ${W(Math.min(...a.map(r => r.p)))} ~ ${W(Math.max(...a.map(r => r.p)))}` : ''}`); });
+  }
+  const temps = sizesOf(c).filter(x => x.n >= 3).map(x => ({ x, T: tempOf(c, x.t, x.s, x.sep) })).filter(y => y.T && y.T.v !== '자료 부족');
+  if (temps.length) { L.push(''); L.push('■ 시장 분위기'); temps.forEach(y => L.push(`  · ${pyOf(c, y.x.s)}평${y.x.sep ? '(분리형)' : ''} ${y.x.t}: ${y.T.v}`)); }
+  L.push(''); L.push('마포그랑자이(착한언니)부동산공인중개사사무소');
+  return L.join('\n');
+}
+function reportHTML(c) {
+  return `<div class="card"><h3 style="margin-top:0">📝 주간 리포트 <span class="ls-note" style="font-weight:400">손님 안내 문자·블로그용 초안</span></h3>
+    ${S.showRep ? `<textarea id="lsRep" style="width:100%;min-height:320px;font-size:13px">${esc(weeklyReport(c))}</textarea>
+      <div class="ls-row"><button type="button" data-a="repCopy" class="primary">복사</button><button type="button" data-a="repHide">닫기</button><span class="ls-note">고칠 곳을 고친 다음 복사하세요. 경쟁사 이름과 호수는 넣지 않았어요.</span></div>`
+    : `<button type="button" data-a="repMake" class="primary">이번 주 리포트 만들기</button>`}</div>`;
+}
+// ⑨ 매매-전세 갭 · 전세가율 (6개월 실거래 중간값)
+function gapTableHTML(c) {
+  const since = ymd(new Date(Date.now() - 180 * 864e5)), rr = rtRows(c).filter(r => !r.x && !r.mk && r.d >= since);
+  const sz = [...new Set(rr.map(r => sizeOfA(r.a)))].sort((a, b) => a - b);
+  const rows = sz.map(s => { const m = rr.filter(r => r.trade === '매매' && sizeOfA(r.a) === s).map(r => r.p), j = rr.filter(r => r.trade === '전세' && sizeOfA(r.a) === s).map(r => r.p); return { s, m: median(m), j: median(j), nm: m.length, nj: j.length }; }).filter(x => x.m && x.j);
+  if (!rows.length) return '';
+  return `<h4 style="margin:14px 0 6px">매매-전세 갭 <small class="ls-note" style="font-weight:400">최근 6개월 실거래 중간값</small></h4>
+    <table class="rt-sum"><tr><th>평형</th><th>매매</th><th>전세</th><th>갭</th><th>전세가율</th></tr>
+    ${rows.map(x => `<tr><td>${pyOf(c, x.s)}평 <small class="ls-note">${x.s}㎡</small></td><td class="r t-s">${W(x.m)} <small class="ls-note">${x.nm}건</small></td><td class="r t-j">${W(x.j)} <small class="ls-note">${x.nj}건</small></td><td class="r"><b>${W(x.m - x.j)}</b></td><td class="r">${Math.round(x.j / x.m * 100)}%</td></tr>`).join('')}</table>`;
+}
+// ④ 비교표 (손님에게 보낼 때: 경쟁사 이름·정확한 호수는 뺌)
+const cmpKey = u => `${u.cx}::${u.k}`;
+const cmpOn = u => (S.cmp || []).includes(cmpKey(u));
+const cmpBtn = u => `<button type="button" class="cmpb${cmpOn(u) ? ' on' : ''}" data-cmp="${esc(cmpKey(u))}" title="비교표에 담기">${cmpOn(u) ? '✓비교' : '+비교'}</button>`;
+const floorTxt = u => u.floor ? `${u.floor}층${u.total ? '/' + u.total : ''}` : `${u.band || '?'}층${u.total ? '/' + u.total : ''}`;
+function cmpUnits() {
+  const all = gather(Object.values(S.cx)), m = new Map(all.map(u => [cmpKey(u), u]));
+  return (S.cmp || []).map(k => m.get(k)).filter(Boolean);
+}
+function cmpText(us) {
+  const L = ['[매물 비교] ' + [...new Set(us.map(u => u.cxName || (S.cx[u.cx] || {}).name))].join(', ')];
+  us.forEach((u, i) => {
+    const c = S.cx[u.cx], g = gapOf(u), h = histInfo(u);
+    L.push(`${i + 1}) ${c ? c.name + ' ' : ''}${u.dong ? u.dong + '동 ' : ''}${floorTxt(u)} · ${pyOf(c, Math.floor(u.excl || 0))}평(${u.excl}㎡) ${u.dir || ''} · ${u.trade} ${priceText(u)}${g ? ` · 최근 실거래 중간값 ${W(g.ref.med)} 대비 ${pctTxt(g.pct)}` : ''}${h && h.cuts ? ` · 가격 ${h.cuts}번 내림` : ''}`);
+  });
+  const seen = new Set();
+  us.forEach(u => { const c = S.cx[u.cx], key = u.cx + u.trade + Math.floor(u.excl || 0); if (seen.has(key)) return; seen.add(key); const r = refOf(c, u.trade, Math.floor(u.excl || 0), sepOf(u)); if (r) L.push(`· ${c.name} ${pyOf(c, Math.floor(u.excl || 0))}평 ${u.trade} 최근 3개월 실거래 ${r.n}건: ${W(r.lo)} ~ ${W(r.hi)}`); });
+  L.push('', '마포그랑자이(착한언니)부동산공인중개사사무소');
+  return L.join('\n');
+}
+function cmpHTML() {
+  const us = cmpUnits();
+  if (!S.cmp || !S.cmp.length) return '';
+  if (!S.showCmp) return `<div style="height:70px"></div><div class="cmpbar">비교에 담은 매물 ${us.length}건 <button type="button" data-a="cmpShow" class="primary">비교표 보기</button><button type="button" data-a="cmpClear">비우기</button></div>`;
+  const row = (t, f) => `<tr><th>${t}</th>${us.map(u => `<td>${f(u)}</td>`).join('')}</tr>`;
+  return `<div class="ls-modal"><div class="card ls-modal-box"><div class="ls-row" style="justify-content:space-between;margin:0 0 8px"><h3 style="margin:0">매물 비교 ${us.length}건</h3><button type="button" data-a="cmpHide">닫기 ✕</button></div>
+    <div class="ls-tbl"><table class="cmpt">
+    ${row('', u => `<button type="button" class="cmpb on" data-cmp="${esc(cmpKey(u))}">빼기</button>`)}
+    ${row('단지', u => esc((S.cx[u.cx] || {}).name || ''))}${row('동 · 층', u => `${esc(u.dong ? u.dong + '동' : '')} ${floorTxt(u)}`)}
+    ${row('평형', u => `${pyOf(S.cx[u.cx], Math.floor(u.excl || 0))}평 <span class="ls-note">${u.excl}㎡ ${esc(u.type)}</span>${sepOf(u) ? ' <span class="rt-b sep">분리형</span>' : ''}`)}${row('향', u => esc(u.dir || '-'))}
+    ${row('거래 · 가격', u => `<b class="${TCLS[u.trade]}">${u.trade} ${priceText(u)}</b>`)}${row('실거래 대비', u => { const g = gapOf(u); return g ? `<b style="color:${g.pct <= -3 ? '#1e7e34' : g.pct >= 3 ? '#c0392b' : 'inherit'}">${pctTxt(g.pct)}</b> <span class="ls-note">중간값 ${W(g.ref.med)}</span>` : '<span class="ls-note">실거래 부족</span>'; })}
+    ${row('광고 기간', u => { const h = histInfo(u); return h ? `${h.days}일${h.partial ? '+' : ''}${h.cuts ? ` · 가격 ${h.cuts}번 내림` : ''}` : '-'; })}
+    ${row('중개사 (내부용)', u => `<span class="ls-note">${esc(agOf(u).join(', '))}${agMore(u) ? ` 외 ${agMore(u)}곳` : ''}</span>`)}
+    </table></div>
+    <h4 style="margin:12px 0 4px">손님에게 보낼 글 <span class="ls-note" style="font-weight:400">중개사 이름·정확한 호수는 빠져 있어요</span></h4>
+    <textarea id="lsCmpTxt" style="width:100%;min-height:150px;font-size:13px">${esc(cmpText(us))}</textarea>
+    <div class="ls-row"><button type="button" data-a="cmpCopy" class="primary">복사 (카톡에 붙여넣기)</button><button type="button" data-a="cmpClear">비우기</button></div></div></div>`;
+}
+// ⑧ 손님 조건 → 맞는 매물
+const cliPrice = s => { s = String(s || '').trim(); if (!s) return 0; return /억|,/.test(s) ? man(s) : Math.round(parseFloat(s) * 1e4) || 0; }; // "12" → 12억, "9.5" → 9억 5,000
+function cliMatch(cl, u) {
+  if (cl.cx && u.cx !== cl.cx) return false;
+  if (cl.trade && u.trade !== cl.trade) return false;
+  const sz = String(cl.sizes || '').split(/[,\s]+/).filter(Boolean).map(Number);
+  if (sz.length && !sz.some(s => Math.abs(Math.floor(u.excl || 0) - s) <= 1)) return false;
+  if (cl.noSep && sepOf(u)) return false;
+  const pmin = cliPrice(cl.pmin), pmax = cliPrice(cl.pmax);
+  if (pmin && u.min < pmin) return false; if (pmax && u.min > pmax) return false;
+  if (cl.rmax && u.trade === '월세' && (u.rent || 0) > +cl.rmax) return false;
+  const fm = +cl.floorMin || 0;
+  if (fm) { const f = u.floor || floorFromHo(noteOf(S.cx[u.cx] || {}, u).ho); if (f ? f < fm : (u.band === '저' && fm > 3) || (u.band === '중' && fm > (u.total || 20) * 0.6)) return false; }
+  const ex = String(cl.exDong || '').split(/[,\s]+/).map(x => x.replace(/동$/, '')).filter(Boolean);
+  if (ex.includes(u.dong)) return false;
+  return true;
+}
+function cliHTML() {
+  const cl = S.clients || [], all = gather(Object.values(S.cx)), ed = S.cliEdit ? cl.find(x => x.id === S.cliEdit) || {} : {};
+  const inp = (k, ph, w) => `<input data-cl="${k}" placeholder="${ph}" value="${esc(ed[k] ?? '')}" style="width:${w || 110}px">`;
+  const L = c => layoutOf(c);
+  const cards = cl.map(x => {
+    const ms = all.filter(u => cliMatch(x, u)).sort((a, b) => a.min - b.min), nw = ms.filter(u => u._new);
+    const cond = [x.cx ? (S.cx[x.cx] || {}).name : '모든 단지', x.trade || '거래 전체', x.sizes ? '전용 ' + x.sizes + '㎡' : '', (x.pmin || x.pmax) ? `${x.pmin || ''}~${x.pmax || ''}억` : '', x.rmax ? '월세 ' + x.rmax + '만 이하' : '', x.floorMin ? x.floorMin + '층 이상' : '', x.exDong ? x.exDong + '동 제외' : '', x.noSep ? '분리형 제외' : ''].filter(Boolean).join(' · ');
+    return `<div class="card cli"><div class="ls-row" style="justify-content:space-between;margin:0"><div><b style="font-size:15px">${esc(x.name)}</b> <span class="ls-note">${esc(x.memo || '')}</span><br><span class="ls-note">${esc(cond)}</span></div>
+      <div><b>${ms.length}</b>건 맞음${nw.length ? ` · <span class="tag n">오늘 새로 ${nw.length}</span>` : ''} <button type="button" data-a="cliEdit" data-id="${x.id}">고치기</button><button type="button" data-a="cliDel" data-id="${x.id}">삭제</button></div></div>
+      ${ms.length ? `<div class="ls-tbl" style="margin-top:6px"><table>${ms.slice(0, 8).map(u => { const c = S.cx[u.cx], g = guessHo(u, L(c)); return `<tr${u._new ? ' class="newrow"' : ''}><td>${esc(c.name)}</td><td>${esc(u.dong ? u.dong + '동' : '')} ${floorTxt(u)} <span class="ls-note">${g.sure ? esc(g.text) : ''}</span></td><td>${pyOf(c, Math.floor(u.excl || 0))}평 ${esc(u.dir || '')}</td><td class="r"><b class="${TCLS[u.trade]}">${u.trade} ${priceText(u)}</b>${gapHTML(u)}</td><td>${histHTML(u)}${u._new ? ' <span class="tag n">신규</span>' : ''}</td><td>${cmpBtn(u)}</td></tr>`; }).join('')}</table></div>${ms.length > 8 ? `<p class="ls-note">외 ${ms.length - 8}건</p>` : ''}` : '<p class="ls-note">지금 맞는 매물이 없어요.</p>'}</div>`;
+  }).join('');
+  return `<div class="card"><h3 style="margin-top:0">👥 손님 조건 ${S.cliEdit ? '고치기' : '등록'}</h3>
+    <div class="ls-edit" style="flex-wrap:wrap">${inp('name', '손님 이름', 100)}${inp('memo', '연락처·메모', 160)}
+      <select data-cl="cx"><option value="">모든 단지</option>${Object.values(S.cx).map(c => `<option value="${c.id}" ${ed.cx === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <select data-cl="trade">${['', '매매', '전세', '월세'].map(t => `<option value="${t}" ${(ed.trade || '') === t ? 'selected' : ''}>${t || '거래 전체'}</option>`).join('')}</select>
+      ${inp('sizes', '전용 ㎡ (예: 84 또는 59,84)', 170)}${inp('pmin', '최소 (억)', 80)}${inp('pmax', '최대 (억)', 80)}${inp('rmax', '월세 최대 (만)', 100)}${inp('floorMin', '최소 층', 70)}${inp('exDong', '제외 동 (예: 104,110)', 150)}
+      <label class="ls-note"><input type="checkbox" data-cl="noSep" ${ed.noSep ? 'checked' : ''} style="width:auto"> 분리형 제외</label>
+      <button type="button" class="primary" data-a="cliSave">${S.cliEdit ? '고친 내용 저장' : '손님 등록'}</button>${S.cliEdit ? '<button type="button" data-a="cliCancel">취소</button>' : ''}</div>
+    <p class="ls-note">매일 매물을 붙여넣으면 조건에 맞는 새 매물이 「오늘 새로」로 표시되고, 정리하기 후 안내 문구에도 나와요.</p></div>${cards || '<p class="ls-note card">아직 등록한 손님이 없어요.</p>'}`;
+}
+function cliNewNote(cxId) {
+  const cl = (S.clients || []).filter(x => !x.cx || x.cx === cxId); if (!cl.length) return '';
+  const c = S.cx[cxId], d = curDate(c), pd = d && prevDate(c, d); if (!pd) return '';
+  const added = diff(c.snaps[pd], c.snaps[d]).added.map(u => ({ ...u, cx: cxId }));
+  const hits = cl.map(x => ({ x, n: added.filter(u => cliMatch(x, u)).length })).filter(y => y.n);
+  return hits.length ? ' · 👥 손님 조건 맞는 새 매물: ' + hits.map(y => `${y.x.name} ${y.n}건`).join(', ') : '';
+}
+async function cliSync() {
+  if (!(window.GS_FB && GS_FB.user && GS_FB.user() && window.firebase)) return false;
+  const fs = window.firebase.firestore();
+  await fs.collection(COL).doc('_clients').set({ kind: 'clients', data: JSON.stringify(S.clients || []), updatedAt: window.firebase.firestore.FieldValue.serverTimestamp(), by: GS_FB.user().email });
+  return true;
+}
+// ① 상담 모드: 조건 고르면 광고·실거래·온도를 한 화면에
+function conHTML(c) {
+  const Q = S.con = S.con || { trade: '매매', size: '', pmax: '', pmin: '', floorMin: '', exDong: '' };
+  const cur = gather([c]);
+  const szs = [...new Set(cur.filter(u => u.trade === Q.trade && u.excl).map(u => Math.floor(u.excl) + sepOf(u)))].sort((a, b) => parseInt(a) - parseInt(b) || a.length - b.length);
+  if (Q.size && !szs.includes(Q.size)) Q.size = '';
+  const size = Q.size ? parseInt(Q.size) : 0, sep = /분리형/.test(Q.size) ? '분리형' : '';
+  const cl = { trade: Q.trade, sizes: size ? String(size) : '', pmin: Q.pmin, pmax: Q.pmax, floorMin: Q.floorMin, exDong: Q.exDong };
+  const list = cur.filter(u => cliMatch(cl, u) && (!size || sepOf(u) === sep)).sort((a, b) => a.min - b.min || (a.rent || 0) - (b.rent || 0));
+  const ref = size ? refOf(c, Q.trade, size, sep) : null, T = size ? tempOf(c, Q.trade, size, sep) : null;
+  const deals = rtRows(c).filter(r => !r.x && r.trade === Q.trade && (!size || (sizeOfA(r.a) === size && (sep ? r.mk === '분리형' : !r.mk)))).slice(0, 8);
+  const v = list.map(u => u.min).filter(Boolean), L = layoutOf(c);
+  const seg = t => `<button type="button" class="con-t ${TCLS[t]} ${Q.trade === t ? 'on' : ''}" data-cont="${t}">${t}</button>`;
+  const szb = k => `<button type="button" class="con-s ${Q.size === k ? 'on' : ''}" data-cons="${k}">${k ? `${pyOf(c, parseInt(k))}평${/분리형/.test(k) ? ' 분리형' : ''}<small>${parseInt(k)}㎡</small>` : '전체'}</button>`;
+  const qi = (k, ph, w) => `<input data-con="${k}" placeholder="${ph}" value="${esc(Q[k] || '')}" style="width:${w}px">`;
+  return `<div class="card con">
+    <div class="con-top">${seg('매매')}${seg('전세')}${seg('월세')}</div>
+    <div class="con-sz">${szb('')}${szs.map(szb).join('')}</div>
+    <div class="ls-row" style="margin:6px 0">${qi('pmin', '최소 억', 70)} ~ ${qi('pmax', '최대 억', 70)} ${qi('floorMin', '최소 층', 64)} ${qi('exDong', '제외 동', 90)}</div>
+    <div class="con-sum">
+      <div><span>광고 중</span><b>${list.length}건</b>${v.length ? `<small>최저 ${W(Math.min(...v))} · 중간 ${W(median(v))}</small>` : ''}</div>
+      <div><span>최근 3개월 실거래</span>${ref ? `<b>${W(ref.med)}</b><small>${ref.n}건 · ${W(ref.lo)} ~ ${W(ref.hi)}</small>` : `<b>-</b><small>${Q.trade === '월세' ? '월세는 따로 비교하지 않아요' : size ? '실거래 부족' : '평형을 고르면 보여요'}</small>`}</div>
+      <div><span>광고 최저 vs 실거래</span>${ref && v.length ? `<b style="color:${Math.min(...v) < ref.med ? '#1e7e34' : '#c0392b'}">${pctTxt((Math.min(...v) - ref.med) / ref.med * 100)}</b><small>${Math.min(...v) < ref.med ? '실거래보다 싸게 나온 집 있음' : '광고가 실거래보다 높음'}</small>` : '<b>-</b>'}</div>
+      <div><span>시장 온도 (7일)</span>${T ? `<b class="temp ${T.cls}">${T.v.split(' · ')[0]}</b><small>신규 ${T.neu} · 빠짐 ${T.gone} · 가격 내림 ${T.cuts}${T.avgAge ? ` · 평균 ${T.avgAge}일째` : ''}</small>` : '<b>-</b><small>평형을 고르면 보여요</small>'}</div>
+    </div>
+    <h4 style="margin:10px 0 4px">광고 중인 집 (싼 순)</h4>
+    ${list.length ? `<table class="con-list">${list.slice(0, 40).map(u => { const g = guessHo(u, L), n = noteOf(c, u); return `<tr class="${isOurs(c, u) ? 'ours' : ''}"><td><b>${esc(u.dong ? u.dong + '동' : '')}</b> ${floorTxt(u)}<br><span class="ls-note">${esc(n.ho ? n.ho + '호✔' : g.sure ? g.text : '')} ${esc(u.dir || '')} ${size ? '' : pyOf(c, Math.floor(u.excl || 0)) + '평'}</span></td>
+      <td class="r"><b class="${TCLS[u.trade]}">${priceText(u)}</b>${gapHTML(u)}</td><td>${histHTML(u)}${u._new ? ' <span class="tag n">신규</span>' : ''}<br><span class="ls-note">${isOurs(c, u) ? '우리 · ' : ''}중개사 ${Math.max(u.count || 0, (u.agencies || []).length)}곳</span></td><td>${cmpBtn(u)}</td></tr>`; }).join('')}</table>${list.length > 40 ? `<p class="ls-note">외 ${list.length - 40}건 — 조건을 좁혀 보세요</p>` : ''}` : '<p class="ls-note">조건에 맞는 광고가 없어요.</p>'}
+    <h4 style="margin:12px 0 4px">최근 실거래</h4>
+    ${deals.length ? `<table class="con-list">${deals.map(r => `<tr${r.mk ? ' class="rtm"' : ''}><td>${r.d.slice(2).replace(/-/g, '.')}</td><td>${esc(r.dong ? r.dong + '동 ' : '')}${r.f}층 <span class="ls-note">${size ? '' : pyOf(c, sizeOfA(r.a)) + '평'}</span></td><td class="r"><b class="${TCLS[r.trade]}">${rtPrice(r)}</b>${r.ct === '갱신' ? ' <span class="rt-b">갱신</span>' : ''}${r.mk ? ` <span class="rt-b">${esc(r.mk)}</span>` : ''}</td></tr>`).join('')}</table>` : '<p class="ls-note">실거래가 없어요.</p>'}
+  </div>`;
 }
 
 // ================= 서버 저장 =================
@@ -1237,6 +1547,7 @@ async function srvSave() {
   for (const d of ds) await fs.collection(COL).doc(docId(c, d)).set({ cx: c.id, kind: 'snap', date: d, data: JSON.stringify(c.snaps[d]), updatedAt: ts, by: u.email });
   const cfg = cfgOf(c);
   await fs.collection(COL).doc(`${c.id}__cfg`).set({ cx: c.id, kind: 'cfg', data: JSON.stringify(cfg), updatedAt: ts, by: u.email });
+  await cliSync().catch(() => {});
   msg(`서버에 저장했습니다 (${c.name} · ${ds.length}일치)`);
 }
 // 메모·우리 매물·배치도처럼 손으로 고친 것: 로그인돼 있으면 그 단지 설정만 바로 서버에 저장
@@ -1259,6 +1570,7 @@ async function srvLoad() {
   let n = 0;
   q.docs.forEach(doc => {
     const x = doc.data();
+    if (x.kind === 'clients') { const L = JSON.parse(x.data || '[]'), have = new Set((S.clients || []).map(y => y.id)); S.clients = (S.clients || []).concat(L.filter(y => !have.has(y.id))); return; }
     if (x.kind === 'cfg') {
       const cfg = JSON.parse(x.data);
       const c = S.cx[cfg.id] || (S.cx[cfg.id] = blankCx(cfg));
@@ -1311,7 +1623,7 @@ function doParse() {
   c.snaps[S.date] = units;
   save(); $l('lsText').value = ''; S.view = 'book'; render();
   const other = ads.length - ads.filter(a => a.cxName === top).length;
-  msg(`${c.name} ${S.date}: 광고 ${ads.length - other}건 → 매물 ${units.length}건으로 정리${had ? ' (같은 날 자료를 새로 바꿈)' : ''}${other ? ` · 다른 단지 광고 ${other}건은 뺐어요` : ''}`);
+  msg(`${c.name} ${S.date}: 광고 ${ads.length - other}건 → 매물 ${units.length}건으로 정리${had ? ' (같은 날 자료를 새로 바꿈)' : ''}${other ? ` · 다른 단지 광고 ${other}건은 뺐어요` : ''}${cliNewNote(c.id)}`);
   if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {});
 }
 function bind() {
@@ -1331,6 +1643,12 @@ function bind() {
     if (rts) { const k = rts.dataset.rts, z = S.rtSz || []; S.rtSz = !k ? [] : z.includes(k) ? z.filter(x => x !== k) : [...z, k]; render(); return; }
     const rtp = e.target.closest('[data-rtp]');
     if (rtp) { S.rtP = +rtp.dataset.rtp; render(); return; }
+    const cmp = e.target.closest('[data-cmp]');
+    if (cmp) { const k = cmp.dataset.cmp, L = S.cmp = S.cmp || []; S.cmp = L.includes(k) ? L.filter(x => x !== k) : [...L, k]; if (!S.cmp.length) S.showCmp = false; save(); render(); return; }
+    const ct = e.target.closest('[data-cont]');
+    if (ct) { S.con.trade = ct.dataset.cont; S.con.size = ''; save(); render(); return; }
+    const cs = e.target.closest('[data-cons]');
+    if (cs) { S.con.size = cs.dataset.cons; save(); render(); return; }
     const ed = e.target.closest('[data-edit]');
     if (ed) { editKey = editKey === ed.dataset.edit ? null : ed.dataset.edit; render(); return; }
     const so = e.target.closest('[data-sort]');
@@ -1341,6 +1659,22 @@ function bind() {
     let c = CX();
     try {
       if (a === 'parse') doParse();
+      if (a === 'cmpShow') { S.showCmp = true; render(); }
+      if (a === 'cmpHide') { S.showCmp = false; render(); }
+      if (a === 'cmpClear') { S.cmp = []; S.showCmp = false; save(); render(); }
+      if (a === 'cmpCopy' || a === 'repCopy') { const t = $l(a === 'cmpCopy' ? 'lsCmpTxt' : 'lsRep'); t.select(); try { await navigator.clipboard.writeText(t.value); } catch (er) { document.execCommand('copy'); } msg('복사했습니다'); }
+      if (a === 'repMake') { S.showRep = true; render(); }
+      if (a === 'repHide') { S.showRep = false; render(); }
+      if (a === 'cliCancel') { S.cliEdit = null; render(); }
+      if (a === 'cliEdit') { S.cliEdit = b.dataset.id; render(); window.scrollTo(0, 0); }
+      if (a === 'cliDel') { if (!confirm('이 손님 조건을 지울까요?')) return; S.clients = (S.clients || []).filter(x => x.id !== b.dataset.id); save(); render(); cliSync().catch(() => {}); }
+      if (a === 'cliSave') {
+        const box = b.closest('.ls-edit'), g = k => { const el = box.querySelector(`[data-cl="${k}"]`); return !el ? '' : el.type === 'checkbox' ? el.checked : el.value.trim(); };
+        if (!g('name')) { alert('손님 이름을 넣어 주세요'); return; }
+        const x = { id: S.cliEdit || 'c' + Date.now().toString(36), name: g('name'), memo: g('memo'), cx: g('cx'), trade: g('trade'), sizes: g('sizes'), pmin: g('pmin'), pmax: g('pmax'), rmax: g('rmax'), floorMin: g('floorMin'), exDong: g('exDong'), noSep: g('noSep'), at: today() };
+        S.clients = (S.clients || []).filter(y => y.id !== x.id).concat(x); S.cliEdit = null; save(); render();
+        cliSync().then(ok => msg(ok ? '손님 조건 저장 · 서버에도 저장됨' : '손님 조건 저장 (로그인 전이라 이 브라우저에만)')).catch(er => msg('손님 조건 저장 · 서버 저장 실패: ' + er.message));
+      }
       if (a === 'rngReset') { e.preventDefault(); if (b.dataset.k === 'all' || b.dataset.k === 'p') filt.p = null; if (b.dataset.k === 'all' || b.dataset.k === 'r') filt.r = null; render(); return; }
       if (a === 'addMine') { editKey = editKey === 'new' ? null : 'new'; render(); }
       if (a === 'noteCancel') { editKey = null; render(); }
@@ -1405,6 +1739,9 @@ function bind() {
     if (o != null) { const p = o.indexOf('::'), c = S.cx[o.slice(0, p)] || CX(), k = o.slice(p + 2); if (e.target.checked) c.ours[k] = true; else delete c.ours[k]; save(); render(); autoSync(c, e.target.checked ? '우리 매물로 표시' : '우리 매물 표시 해제'); return; }
     if (e.target.dataset.rng) { render(); return; }
     if (e.target.dataset.a2 === 'group') { groupOn = e.target.checked; render(); return; }
+    if (e.target.dataset.a2 === 'cheap') { filt.cheap = e.target.checked; render(); return; }
+    const cq = e.target.getAttribute('data-con');
+    if (cq) { S.con[cq] = e.target.value.trim(); save(); render(); return; }
     if (e.target.id === 'lsDate') { S.date = e.target.value || today(); render(); return; }
     const f = e.target.getAttribute('data-f');
     if (f && f !== 'q') { filt[f] = e.target.value; render(); }
