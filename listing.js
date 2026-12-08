@@ -292,6 +292,14 @@ function cleanLine(l) {
 }
 // 텍스트 → 매물 광고 목록 (광고 1건 = 1개). 한 줄에 정보가 여러 개 붙어 있어도("아파트112E/84m², 12/27층, 남서향") 읽는다.
 function parseText(text, cxList, opi) {
+  // 브라우저에서 바로 복사하면 칸이 붙어 나옴 ('오피스텔31A2㎡ (전용18.42A2)5/18층북서향', '확인매물 2026.12.08스타게이트공인중개사사무소선방') → 줄을 나눠 준다
+  text = String(text)
+    .replace(/(\S)(확인매물|등록)\s*(\d{2,4}\.\d{1,2}\.\d{1,2})/g, '$1\n$2 $3')
+    .replace(/((?:확인매물|등록) \d{2,4}\.\d{1,2}\.\d{1,2})(?=[^\s\d])/g, '$1\n')
+    .replace(/([향층)])(집주인)/g, '$1\n$2')
+    .replace(/(\))\s*((?:\d{1,3}|저|중|고|B\d)\/\d{1,3}층)/g, '$1\n$2')
+    .replace(/(층)\s*((?:남동|남서|북동|북서|남|북|동|서)향)/g, '$1\n$2')
+    .replace(/(공인중개사사무소|부동산중개센터|중개사무소)(?=[^\s)])/g, '$1\n');
   const names = (cxList || []).map(c => nz(c.name)).filter(Boolean);
   const alias = {}; (cxList || []).forEach(c => (OLD_NAMES[c.id] || []).concat(String(c.aliases || '').split(',')).map(nz).filter(Boolean).forEach(a => { alias[a] = nz(c.name); }));
   const out = [];
@@ -358,7 +366,7 @@ function parseText(text, cxList, opi) {
     const hit = parts.map(part);
     // 층·향이 다른 글자와 붙어 나와도 찾아낸다 (예: '25m² 12/22층 남향', '저층 · 남동향(거실)')
     if (cur.trade && !cur.floor && !cur.band) { const f = l.match(/(?:^|[^\d/])(저|중|고|\d{1,3}|B\d)층?\s*\/\s*(\d{1,3})\s*층/) || l.match(/(?:^|[\s,·])(저|중|고|\d{1,2})층(?:$|[\s,·(])/); if (f) { cur.total = +f[2] || cur.total || 0; if (/^\d+$/.test(f[1])) cur.floor = +f[1]; else cur.band = /^[저중고]$/.test(f[1]) ? f[1] : '저'; hit.push(true); } }
-    if (cur.trade && !cur.dir && !/^["“]/.test(l)) { const d = l.match(/(?:^|[\s,·(])(남동|남서|북동|북서|남|북|동|서)향/); if (d) { cur.dir = d[1]; hit.push(true); } }
+    if (cur.trade && !cur.dir && !/^["“]/.test(l)) { const d = l.match(/(?:^|[\s,·()층])(남동|남서|북동|북서|남|북|동|서)향/); if (d) { cur.dir = d[1]; hit.push(true); } }
     if (!hit.some(Boolean) && /^[^\d]{6,}$/.test(l) && !cur.desc && cur.trade && !RX.agency.test(l) && !/부동산|등록|펼치기|보기|아실|알터|텐컴즈|뱅크|이실장/.test(l)) cur.desc = l;
   }
   push();
