@@ -512,6 +512,7 @@ function guessHo(u, layout) {
   let c = same.filter(r => numFits(r, u) && tLetter(r.type) && tLetter(r.type) === tLetter(u.type));
   if (!c.length) c = same.filter(r => r.type === u.type);
   if (!c.length) c = same.filter(r => numFits(r, u) && !tLetter(r.type)); // 배치도에 글자 없는 타입
+  if (!c.length && u.py && !tLetter(u.type)) c = same.filter(r => numFits(r, u)); // 평 표기는 타입 글자가 없음
   if (!c.length) { c = same.filter(r => numFits(r, u)); if (c.length) c.loose = true; } // 글자가 달라도 면적만 맞음
   if (!c.length) return { text: '', sure: false };
   const loose = !!c.loose;
@@ -531,7 +532,7 @@ function guessHo(u, layout) {
 // 같은 집인지 (날마다 표기가 조금씩 달라도: 향이 빠지거나, '중층'↔'12층', 타입 글자가 달라도)
 function sameUnit(a, b) {
   if (a.trade !== b.trade || a.dong !== b.dong) return false;
-  if (a.excl && b.excl ? Math.abs(a.excl - b.excl) > (a.py || b.py ? 1.7 : 0.6) : tNum(a.type) !== tNum(b.type)) return false;
+  if (a.excl && b.excl ? Math.abs(a.excl - b.excl) > (a.py || b.py ? 3.4 : 0.6) : tNum(a.type) !== tNum(b.type)) return false;
   if (a.dir && b.dir && a.dir !== b.dir) return false;
   if (a.floor && b.floor) return a.floor === b.floor;
   if (a.floor) return bandFits(b.band, a.floor, b.total || a.total);
@@ -539,6 +540,8 @@ function sameUnit(a, b) {
   return a.band === b.band;
 }
 const DIFF = new WeakMap();
+// 신규: 전날 목록에 없고 확인일(등록일)이 전날 이후인 광고만 — 확인일이 오래된 건 예전부터 있던 광고(표기만 바뀜 등)
+const freshOf = (D, pd) => D ? D.added.filter(u => !u.date || !pd || u.date >= pd) : [];
 function diff(prev, cur) {
   prev = prev || [];
   const memo = DIFF.get(cur); if (memo && memo.prev === prev) return memo.D;
@@ -807,7 +810,7 @@ function kpiHTML(c, d, pd, cur, D) {
   return `<div class="ls-kpi">
     ${K('all', '', cur.length, `매물 (같은 집 묶음) · ${d}`)}
     ${K('ours', '', ours, '우리 매물')}
-    ${pd ? K('new', 'new', D.added.length, `신규 (${pd.slice(5)} 대비)`) : '<div class="new"><b>-</b><span>신규</span></div>'}
+    ${pd ? K('new', 'new', freshOf(D, pd).length, `신규 (${pd.slice(5)} 대비)`) : '<div class="new"><b>-</b><span>신규</span></div>'}
     ${pd ? K('dn', 'dn', dn, '가격 내림') : '<div class="dn"><b>-</b><span>가격 내림</span></div>'}
     ${pd ? K('up', 'up', up, '가격 올림') : '<div class="up"><b>-</b><span>가격 올림</span></div>'}
     ${pd ? K('gone', 'gone', D.gone.length, '사라짐 → 광고 분석') : '<div class="gone"><b>-</b><span>사라짐</span></div>'}</div>`;
@@ -836,7 +839,7 @@ function gather(cs) {
   for (const c of cs) {
     const ds = dates(c), d = c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop();
     const cur = d ? c.snaps[d] : [], pd = d && prevDate(c, d), D = pd ? diff(c.snaps[pd], cur) : null;
-    const addK = new Set(D ? D.added.map(u => u.k) : []), mv = new Map(D ? D.moved.map(x => [x.u.k, x.from]) : []);
+    const addK = new Set(freshOf(D, pd).map(u => u.k)), mv = new Map(D ? D.moved.map(x => [x.u.k, x.from]) : []);
     cur.forEach(u => !(isOpi(c) && isExBld(c, u.dong)) && out.push({ ...u, cx: c.id, cxName: c.name, _new: addK.has(u.k), _from: mv.get(u.k) }));
     manualUnits(c).forEach(u => out.push(u));
   }
@@ -1033,6 +1036,7 @@ function goneVerdict(c, u, pd) {
 function chgHTML(c, d, pd, D) {
   if (!pd) return `<div class="card ls-note">비교할 이전 날짜가 없습니다. 내일 다시 붙여넣으면 ${d} 와 비교해 보여 드려요.</div>`;
   const L = layoutOf(c), prev = c.snaps[pd], cur = c.snaps[d];
+  const NEW = freshOf(D, pd);
   const unitCell = u => { const n = noteOf(c, u), g = guessHo(u, L); return `${esc(u.dong ? DN(u.dong) + ' ' : '')}<b>${esc(n.ho ? String(n.ho).replace(/호$/, '') + '호✔' : g.sure ? g.text : (u.floor ? u.floor + '층' : (u.band || '?') + '층'))}</b> <span class="ls-note">${esc(u.type)} ${esc(u.dir)}${!g.sure && !n.ho && g.text && g.text !== '모름' ? ' · ' + esc(g.text) : ''}</span>`; };
   const trade = u => `<b class="${TCLS[u.trade] || ''}">${u.trade}</b>`;
   const price = u => `<b class="${TCLS[u.trade] || ''}">${priceText(u)}</b>`;
@@ -1049,7 +1053,7 @@ function chgHTML(c, d, pd, D) {
   cur.forEach(u => agOf(u).forEach(n => ag(n).t++));
   agChg.forEach(x => { x.drop.forEach(n => ag(n).drop++); x.add.forEach(n => ag(n).add++); });
   gone.forEach(x => { const a = agOf(x.u); a.forEach(n => { ag(n).drop++; ag(n).gone++; if (a.length === 1 && !agMore(x.u) && x.v.k !== 'exp') ag(n).solo++; }); });
-  D.added.forEach(u => agOf(u).forEach(n => { ag(n).add++; ag(n).neu++; }));
+  NEW.forEach(u => agOf(u).forEach(n => { ag(n).add++; ag(n).neu++; }));
   const agRows = Object.values(A).filter(x => x.add || x.drop || x.t).sort((a, b) => (b.drop + b.add) - (a.drop + a.add) || b.t - a.t);
   // 자동 해석
   const tops = (k, f) => agRows.filter(x => x[k] > 0).sort((a, b) => b[k] - a[k]).slice(0, 3).map(f).join(', ');
@@ -1065,17 +1069,17 @@ function chgHTML(c, d, pd, D) {
   const card = (b, t, cls) => `<div class="${cls || ''}"><b>${b}</b><span>${t}</span></div>`;
   const tbl = (head, rows, empty) => rows.length ? `<div class="ls-tbl"><table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.join('')}</table></div>` : `<p class="ls-note">${empty || '없음'}</p>`;
   const our = u => isOurs(c, u) ? ' class="ours"' : '';
-  const jump = [['a-gone', `빠진 집 ${gone.length}`], ['a-drop', `중개사만 내림 ${dropOnly.length}`], ['a-new', `신규 ${D.added.length}`], ['a-price', `가격 ${D.moved.length}`], ['a-ag', '중개사별'], ['a-comp', '우리 매물 경쟁'], ['a-temp', '시장 온도'], ['a-share', '점유율'], ['a-rep', '주간 리포트']];
+  const jump = [['a-gone', `빠진 집 ${gone.length}`], ['a-drop', `중개사만 내림 ${dropOnly.length}`], ['a-new', `신규 ${NEW.length}`], ['a-price', `가격 ${D.moved.length}`], ['a-ag', '중개사별'], ['a-comp', '우리 매물 경쟁'], ['a-temp', '시장 온도'], ['a-share', '점유율'], ['a-rep', '주간 리포트']];
   return `<div class="card"><h3 style="margin-top:0">${pd} → ${d} 광고 분석</h3>
     <div class="ls-jump">${jump.map(([id, t]) => `<a href="#${id}" data-jump="${id}">${t}</a>`).join('')}</div>
-    <div class="ls-kpi">${card(`${prev.length} → ${cur.length}`, '매물 (같은 집 묶음)')}${card(D.added.length, '새로 나온 집', 'new')}${card(gone.length, `목록에서 빠진 집 (거래 추정 ${nSold})`, 'gone')}${card(dropOnly.length, '중개사만 내린 집 (집은 계속 광고)')}${card(D.moved.length, '가격 바뀜')}</div>
+    <div class="ls-kpi">${card(`${prev.length} → ${cur.length}`, '매물 (같은 집 묶음)')}${card(NEW.length, '새로 나온 집', 'new')}${card(gone.length, `목록에서 빠진 집 (거래 추정 ${nSold})`, 'gone')}${card(dropOnly.length, '중개사만 내린 집 (집은 계속 광고)')}${card(D.moved.length, '가격 바뀜')}</div>
     ${notes.length ? `<ul class="ls-ana">${notes.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}
     <h4 id="a-gone">📦 목록에서 빠진 집 ${gone.length}건 <span class="ls-note" style="font-weight:400">어느 중개사도 더 이상 광고하지 않음</span></h4>
     ${tbl(['매물', '거래', '마지막 가격', '광고하던 중개사', '처음 본 날', '확인일', '판정'], gone.sort((a, b) => a.v.k.localeCompare(b.v.k)).map(x => `<tr${our(x.u)}><td>${unitCell(x.u)}</td><td>${trade(x.u)}</td><td class="r">${price(x.u)}</td><td>${ags(x.u)}</td><td>${x.since.slice(5)}${x.since < pd ? ` <span class="ls-note">(${daysBetween(x.since, pd) + 1}일)</span>` : ''}</td><td>${esc((x.u.date || '').slice(5))}</td><td><span class="tag ${x.v.cls}">${x.v.t}</span></td></tr>`))}
     <h4 id="a-drop">🏃 중개사만 내린 집 ${dropOnly.length}건 <span class="ls-note" style="font-weight:400">집은 다른 중개사가 계속 광고중 → 거래보다는 광고 기한·정리일 가능성</span></h4>
     ${tbl(['매물', '거래', '가격', '내린 곳', '계속 광고중', '새로 붙은 곳'], dropOnly.map(x => `<tr${our(x.b)}><td>${unitCell(x.b)}</td><td>${trade(x.b)}</td><td class="r">${price(x.b)}</td><td style="color:#c0392b">${esc(x.drop.join(', '))}</td><td>${esc(x.keep.join(', ')) || '-'}${agMore(x.b) ? ` <span class="ls-note">외 ${agMore(x.b)}곳</span>` : ''}</td><td style="color:#1e7e34">${esc(x.add.join(', '))}</td></tr>`))}
-    <h4 id="a-new">🆕 새로 나온 집 ${D.added.length}건</h4>
-    ${tbl(['매물', '거래', '가격', '중개사', '확인일'], D.added.map(u => `<tr${our(u)}><td>${unitCell(u)}</td><td>${trade(u)}</td><td class="r">${price(u)}</td><td>${ags(u)}</td><td>${esc((u.date || '').slice(5))}</td></tr>`))}
+    <h4 id="a-new">🆕 새로 나온 집 ${NEW.length}건</h4>
+    ${tbl(['매물', '거래', '가격', '중개사', '확인일'], NEW.map(u => `<tr${our(u)}><td>${unitCell(u)}</td><td>${trade(u)}</td><td class="r">${price(u)}</td><td>${ags(u)}</td><td>${esc((u.date || '').slice(5))}</td></tr>`))}
     <h4 id="a-price">💲 가격 바뀐 집 ${D.moved.length}건</h4>
     ${tbl(['매물', '거래', '전', '후', '중개사'], D.moved.map(x => `<tr${our(x.u)}><td>${unitCell(x.u)}</td><td>${trade(x.u)}</td><td class="r">${x.u.trade === '월세' ? `${W(x.from)}/${x.fromR}` : W(x.from)}</td><td class="r">${price(x.u)} <span class="tag ${x.u.min < x.from ? 'dn' : 'u'}">${x.u.min < x.from ? '▼' : '▲'} ${W(Math.abs(x.u.min - x.from)) || (x.u.rent || 0) - x.fromR}</span></td><td>${ags(x.u)}</td></tr>`))}
     <h4 id="a-ag">🏢 중개사별 변동</h4>
@@ -1429,7 +1433,7 @@ function tempOf(c, trade, size, sep) {
   const fit = u => u.trade === trade && Math.floor(u.excl || 0) === size && (sepOf({ ...u, cx: c.id }) === (sep || ''));
   const cur = c.snaps[d].filter(fit);
   let neu = 0, gone = 0, cuts = 0, days = 0;
-  for (let i = 1; i < ds.length; i++) { if (ds[i] <= from) continue; const D = diff(c.snaps[ds[i - 1]], c.snaps[ds[i]]); days++; neu += D.added.filter(fit).length; gone += D.gone.filter(fit).length; cuts += D.moved.filter(x => fit(x.u) && x.u.min < x.from).length; }
+  for (let i = 1; i < ds.length; i++) { if (ds[i] <= from) continue; const D = diff(c.snaps[ds[i - 1]], c.snaps[ds[i]]); days++; neu += freshOf(D, ds[i - 1]).filter(fit).length; gone += D.gone.filter(fit).length; cuts += D.moved.filter(x => fit(x.u) && x.u.min < x.from).length; }
   const H = histOf(c, d), ages = cur.map(u => { const h = H.get(u.k); return h ? daysBetween(h.first, d) + 1 : 0; }).filter(Boolean);
   const since30 = ymd(new Date(Date.now() - 30 * 864e5));
   const deals30 = rtRows(c).filter(r => !r.x && !(r.mk && r.mk !== '분리형') && r.trade === trade && sizeOfA(r.a) === size && r.d >= since30).length;
@@ -1492,7 +1496,7 @@ function weeklyReport(c) {
   const cur = c.snaps[d], prev = c.snaps[pd];
   const by = (arr, t) => arr.filter(u => u.trade === t).length;
   let neu = 0, gone = 0, sold = 0, cuts = [];
-  for (let i = 1; i < ds.length; i++) { if (ds[i] <= pd) continue; const D = diff(c.snaps[ds[i - 1]], c.snaps[ds[i]]); neu += D.added.length; gone += D.gone.length; sold += D.gone.filter(u => goneVerdict(c, u, ds[i - 1]).k !== 'exp').length; D.moved.forEach(x => { if (x.u.min < x.from) cuts.push((x.u.min - x.from) / x.from * 100); }); }
+  for (let i = 1; i < ds.length; i++) { if (ds[i] <= pd) continue; const D = diff(c.snaps[ds[i - 1]], c.snaps[ds[i]]); neu += freshOf(D, ds[i - 1]).length; gone += D.gone.length; sold += D.gone.filter(u => goneVerdict(c, u, ds[i - 1]).k !== 'exp').length; D.moved.forEach(x => { if (x.u.min < x.from) cuts.push((x.u.min - x.from) / x.from * 100); }); }
   const L = [];
   L.push(`[${c.name} 주간 시장 리포트] ${pd.slice(5).replace('-', '/')} ~ ${d.slice(5).replace('-', '/')}`);
   L.push('');
@@ -1607,7 +1611,7 @@ function cliHTML() {
 function cliNewNote(cxId) {
   const cl = (S.clients || []).filter(x => !x.cx || x.cx === cxId); if (!cl.length) return '';
   const c = S.cx[cxId], d = curDate(c), pd = d && prevDate(c, d); if (!pd) return '';
-  const added = diff(c.snaps[pd], c.snaps[d]).added.map(u => ({ ...u, cx: cxId }));
+  const added = freshOf(diff(c.snaps[pd], c.snaps[d]), pd).map(u => ({ ...u, cx: cxId }));
   const hits = cl.map(x => ({ x, n: added.filter(u => cliMatch(x, u)).length })).filter(y => y.n);
   return hits.length ? ' · 👥 손님 조건 맞는 새 매물: ' + hits.map(y => `${y.x.name} ${y.n}건`).join(', ') : '';
 }
