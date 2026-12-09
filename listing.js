@@ -305,7 +305,7 @@ function parseText(text, cxList, opi) {
     .replace(/((?:확인매물|등록) \d{2,4}\.\d{1,2}\.\d{1,2})(?=[^\s\d])/g, '$1\n')
     .replace(/([향층)])(집주인)/g, '$1\n$2')
     .replace(/(\))\s*((?:\d{1,3}|저|중|고|B\d)\/\d{1,3}층)/g, '$1\n$2')
-    .replace(/(층)\s*((?:남동|남서|북동|북서|남|북|동|서)향)/g, '$1\n$2')
+    .replace(/((?:\d|[저중고])\/\d{1,3}층|[저중고]층)\s*((?:남동|남서|북동|북서|남|북|동|서)향)/g, '$1\n$2')
     .replace(/(공인중개사사무소|부동산중개센터|중개사무소)(?=[^\s)])/g, '$1\n');
   const names = (cxList || []).map(c => nz(c.name)).filter(Boolean);
   const alias = {}; (cxList || []).forEach(c => (OLD_NAMES[c.id] || []).concat(String(c.aliases || '').split(',')).map(nz).filter(Boolean).forEach(a => { alias[a] = nz(c.name); }));
@@ -318,7 +318,7 @@ function parseText(text, cxList, opi) {
     const old = Object.keys(alias).find(a => nm.includes(a));
     const cx = opi ? '오피스텔' : names.find(n => nm.includes(n) || (nm.length >= 3 && n.includes(nm))) || (old && alias[old]) || nm;
     cur = { cxName: cx, dong: opi ? (String(name).trim() + (dong ? ' ' + String(dong).toUpperCase() + '동' : '')) : String(dong || '').toUpperCase(), trade: '', min: 0, max: 0, rent: 0, type: '', supply: 0, excl: 0, floor: null, band: '', total: 0, dir: '', desc: '', date: '', confirmed: false, owner: pendingOwner, agency: '', count: 1, url: url || '' };
-    pendingOwner = false;
+    pendingOwner = false; inQ = false;
   };
   const part = p => { // 쉼표로 나눈 조각 하나 해석. 알아들으면 true
     let m;
@@ -329,8 +329,12 @@ function parseText(text, cxList, opi) {
     if ((m = q.match(RX.area)) || (m = q.match(RX.area2))) {
       cur.supply = Math.round(+m[1]); cur.type = cur.supply + (m[2] || m[4] || ''); cur.excl = +m[3]; return true;
     }
+    // 네이버가 평으로 보여 줄 때: "오피스텔18평 (전용8)", "아파트34평A (전용25평)" → ㎡로 바꿔 둔다 (평은 정수라 ±1.6㎡ 오차)
+    if ((m = q.match(/(\d+(?:\.\d+)?)\s*평\s*([A-Z]+\d?|)\s*\(\s*전용\s*([\d.]+)\s*평?\s*([A-Z]+\d?|)\s*\)/))) {
+      cur.supply = Math.round(+m[1] * 3.3058); cur.type = m[1] + '평' + (m[2] || m[4] || ''); cur.excl = Math.round(+m[3] * 3.3058 * 100) / 100; cur.py = true; return true;
+    }
     if ((m = p.match(RX.floor))) { cur.total = +m[2] || cur.total || 0; if (/^\d+$/.test(m[1])) cur.floor = +m[1]; else if (/^[저중고]$/.test(m[1])) cur.band = m[1]; else cur.band = '저'; return true; }
-    if ((m = p.match(RX.dir))) { cur.dir = m[1]; return true; }
+    if ((m = p.match(RX.dir))) { if (!cur.dir) cur.dir = m[1]; return true; }
     if ((m = p.match(RX.date))) { const y = m[2].length === 2 ? '20' + m[2] : m[2]; cur.date = `${y}-${pad(+m[3])}-${pad(+m[4])}`; cur.confirmed = m[1] === '확인매물'; return true; }
     if ((m = p.match(RX.cnt))) { cur.count = +m[1]; return true; }
     if (p === '집주인') { cur.owner = true; return true; }
@@ -338,7 +342,7 @@ function parseText(text, cxList, opi) {
   };
   // 오피스텔: 건물 이름 줄 다음에 바로 '전세 2억' 같은 가격 줄이 온다 → 가격 줄 앞 줄을 건물 이름으로
   const nameLike = l => l && l.length <= 40 && /[가-힣A-Za-z]{2,}/.test(l) && !RX.price.test(l) && !/^["“]/.test(l) && !KINDS.test(l + ' ') && !RX.agency.test(l) && !/층|㎡|m²|향$|매물|중개|등록|보기|광고|지도|비교|펼치기|확인|이미지|집주인|분양/.test(l);
-  let prevLine = '';
+  let prevLine = '', inQ = false, qbuf = [];
   for (const raw of String(text).split(/\r?\n/)) {
     const urlM = raw.match(RX.url);
     let l = cleanLine(raw);
@@ -367,6 +371,9 @@ function parseText(text, cxList, opi) {
     if (tagOwner && cur && !cur.date) cur.owner = true;
     if (!cur) continue;
     if (urlM && !cur.url) cur.url = urlM[1];
+    // 설명이 따옴표 줄 사이에 여러 줄로 올 때: "\n설명\n"
+    if (/^["“”]$/.test(l)) { if (inQ) { if (qbuf.length) cur.desc = qbuf.join(' ').trim(); inQ = false; } else { inQ = true; qbuf = []; } continue; }
+    if (inQ) { if (qbuf.length < 6) qbuf.push(l); else inQ = false; continue; }
     if (/^["“]/.test(l)) { cur.desc = l.replace(/^["“]|["”]$/g, ''); continue; }
     if (!cur.agency && RX.agency.test(l) && !/등록했어요|보러가기|협회/.test(l)) { cur.agency = l; continue; }
     const parts = l.split(/\s*[,，](?!\d{3})\s*|\s*·\s*/); // "19억 5,000"의 쉼표는 자르지 않음
@@ -374,7 +381,7 @@ function parseText(text, cxList, opi) {
     // 층·향이 다른 글자와 붙어 나와도 찾아낸다 (예: '25m² 12/22층 남향', '저층 · 남동향(거실)')
     if (cur.trade && !cur.floor && !cur.band) { const f = l.match(/(?:^|[^\d/])(저|중|고|\d{1,3}|B\d)층?\s*\/\s*(\d{1,3})\s*층/) || l.match(/(?:^|[\s,·])(저|중|고|\d{1,2})층(?:$|[\s,·(])/); if (f) { cur.total = +f[2] || cur.total || 0; if (/^\d+$/.test(f[1])) cur.floor = +f[1]; else cur.band = /^[저중고]$/.test(f[1]) ? f[1] : '저'; hit.push(true); } }
     if (cur.trade && !cur.dir && !/^["“]/.test(l)) { const d = l.match(/(?:^|[\s,·()층])(남동|남서|북동|북서|남|북|동|서)향/); if (d) { cur.dir = d[1]; hit.push(true); } }
-    if (!hit.some(Boolean) && /^[^\d]{6,}$/.test(l) && !cur.desc && cur.trade && !RX.agency.test(l) && !/부동산|등록|펼치기|보기|아실|알터|텐컴즈|뱅크|이실장/.test(l)) cur.desc = l;
+    if (!hit.some(Boolean) && /^[^\d]{6,}$/.test(l) && !cur.desc && cur.trade && !RX.agency.test(l) && !/부동산|등록|펼치기|보기|보러가기|이미지|아실|알터|텐컴즈|뱅크|이실장/.test(l)) cur.desc = l;
   }
   push();
   return out;
@@ -401,7 +408,7 @@ function mergeAds(ads) {
   const add = (k, a) => {
     let u = units.get(k);
     if (!u) {
-      u = { k, cxName: a.cxName, trade: a.trade, dong: a.dong, type: a.type, supply: a.supply, excl: a.excl, dir: a.dir, floor: a.floor, band: a.floor ? bandOf(a.floor, a.total) : a.band, total: a.total, min: a.min, max: a.max, rent: a.rent, agencies: [], count: 0, ads: 0, desc: [], urls: [], date: '', owner: false, ours: false, guess: false };
+      u = { k, cxName: a.cxName, py: a.py || undefined, trade: a.trade, dong: a.dong, type: a.type, supply: a.supply, excl: a.excl, dir: a.dir, floor: a.floor, band: a.floor ? bandOf(a.floor, a.total) : a.band, total: a.total, min: a.min, max: a.max, rent: a.rent, agencies: [], count: 0, ads: 0, desc: [], urls: [], date: '', owner: false, ours: false, guess: false };
       units.set(k, u);
     }
     u.min = Math.min(u.min || a.min, a.min); u.max = Math.max(u.max, a.max); u.rent = u.rent || a.rent;
@@ -486,7 +493,7 @@ function unitTag(u) {
 }
 const sizeKey = u => String(Math.floor(u.excl || 0)) + (u.cx && unitTag(u) ? '분리형' : ''); // 59.96 → 59, 84.98 → 84 (네이버 표기처럼)
 // 타입 비교: 배치도는 보통 전용면적 타입(84A), 네이버는 공급면적 타입(112A/113E). 글자가 같고 숫자가 공급·전용 어느 쪽이든 맞으면 같은 타입
-const tLetter = t => String(t).replace(/^[\d.]+/, '');
+const tLetter = t => String(t).replace(/^[\d.]+(평)?/, '');
 const tNum = t => parseFloat(t) || 0;
 // 전용면적으로 먼저 맞추고, 하나도 없을 때만 공급면적으로 맞춘다 (전용 114와 공급 112가 섞이지 않게)
 let numFits;
@@ -518,7 +525,7 @@ function guessHo(u, layout) {
 // 같은 집인지 (날마다 표기가 조금씩 달라도: 향이 빠지거나, '중층'↔'12층', 타입 글자가 달라도)
 function sameUnit(a, b) {
   if (a.trade !== b.trade || a.dong !== b.dong) return false;
-  if (a.excl && b.excl ? Math.abs(a.excl - b.excl) > 0.6 : tNum(a.type) !== tNum(b.type)) return false;
+  if (a.excl && b.excl ? Math.abs(a.excl - b.excl) > (a.py || b.py ? 1.7 : 0.6) : tNum(a.type) !== tNum(b.type)) return false;
   if (a.dir && b.dir && a.dir !== b.dir) return false;
   if (a.floor && b.floor) return a.floor === b.floor;
   if (a.floor) return bandFits(b.band, a.floor, b.total || a.total);
@@ -992,7 +999,7 @@ function bookHTML(cs) {
       const memo = [n.partner && `🤝 ${n.partner}`, n.memo].filter(Boolean).join(' · ');
       const row = `<tr class="${isOurs(uc, u) ? 'ours' : ''}${u._in ? ' gm' + (u._in === 'strong' ? ' gs' : ' gw') : ''}"><td class="mh"><input type="checkbox" data-our="${esc(ek(u))}" ${isOurs(uc, u) ? 'checked' : ''} ${u.ours || u.manual ? 'disabled title="우리 매물"' : ''}></td>
         ${multi ? `<td>${esc(uc.name)}</td>` : ''}<td>${opi ? esc(u.dong.slice(bldBase(u.dong).length).trim().replace(/^1동$/, '')) || '<span class="ls-note">〃</span>' : u.dong ? esc(DN(u.dong)) : '-'}</td>${hoCell}<td>${fl}${u.dir ? `<span class="mo ls-note"> ${esc(u.dir)}</span>` : ''}${u.guess ? ' <span class="tag h" title="저/중/고 광고를 같은 집으로 묶음">묶음</span>' : ''}</td>
-        <td>${esc(u.type)}<span class="mx">${u.excl ? ' · ' + u.excl + '㎡' : ''}</span>${unitTag(u) ? ' <span class="tag h" title="배치도에 분리형으로 적힌 타입">분리형</span>' : ''}</td><td class="mh">${esc(u.dir)}</td><td class="${TCLS[u.trade] || ''}"><b>${u.trade}</b></td><td class="r"><b class="${TCLS[u.trade] || ''}">${priceText(u)}</b>${gapHTML(u)}${offerHTML(u)}${rtHint(u)}</td><td>${st}${histHTML(u)}</td>
+        <td>${esc(u.type)}<span class="mx">${u.excl ? ' · ' + (u.py ? '전용 ' + Math.round(u.excl / 3.3058) + '평' : u.excl + '㎡') : ''}</span>${unitTag(u) ? ' <span class="tag h" title="배치도에 분리형으로 적힌 타입">분리형</span>' : ''}</td><td class="mh">${esc(u.dir)}</td><td class="${TCLS[u.trade] || ''}"><b>${u.trade}</b></td><td class="r"><b class="${TCLS[u.trade] || ''}">${priceText(u)}</b>${gapHTML(u)}${offerHTML(u)}${rtHint(u)}</td><td>${st}${histHTML(u)}</td>
         <td class="ag mh" title="${esc(agTxt)}"><div class="clip">${ag}${esc(agShort)}</div></td><td class="mh">${u.date ? u.date.slice(5) : ''}</td>
         <td class="memo" title="${esc(memo)}">${cmpBtn(u)}<button type="button" class="pen" data-edit="${esc(ek(u))}" title="호수·공동중개·메모 입력">✎</button><span class="clip" style="display:inline">${esc(memo)}</span></td></tr>`;
       return row + (editKey === ek(u) ? editRowHTML(uc, u, COLS) : '');
@@ -1278,7 +1285,7 @@ const rtPrice = r => r.trade === '월세' ? `${W(r.p) || 0}/${r.mon}` : W(r.p);
 function rtHint(u) {
   const c = S.cx[u.cx] || CX(); if (!c || !u.excl) return '';
   const since = ymd(new Date(Date.now() - RT_DAYS * 864e5));
-  const sep = unitTag(u), ob = isOpi(c) ? bldBase(u.dong) : null, list = rtRows(c).filter(r => !r.x && (sep ? r.mk === '분리형' : !r.mk) && r.d >= since && r.trade === u.trade && Math.abs(sizeOfA(r.a) - sizeOfA(u.excl)) <= 1 && (ob === null || r.dong === ob));
+  const sep = unitTag(u), ob = isOpi(c) ? bldBase(u.dong) : null, list = rtRows(c).filter(r => !r.x && (sep ? r.mk === '분리형' : !r.mk) && r.d >= since && r.trade === u.trade && (u.py ? Math.abs(r.a - u.excl) <= 1.7 : Math.abs(sizeOfA(r.a) - sizeOfA(u.excl)) <= 1) && (ob === null || r.dong === ob));
   if (!list.length) return '';
   const one = r => `${rtPrice(r)} · ${mmdd(r.d)} ${r.dong ? DN(r.dong) + ' ' : ''}${r.f}층`;
   const sd = ob === null && u.dong && list[0].dong !== u.dong && list.find(r => r.dong === u.dong);
@@ -1350,17 +1357,17 @@ const sepOf = u => (u.cx && unitTag(u)) ? '분리형' : '';
 const curDate = c => { const ds = dates(c); return c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop(); };
 const pctTxt = p => (p > 0 ? '+' : '') + p.toFixed(1).replace(/\.0$/, '') + '%';
 // ② 같은 평형·거래의 최근 실거래 기준 (월세는 보증금·월세가 섞여 비교하지 않음)
-function refOf(c, trade, size, sep, days, bld) {
+function refOf(c, trade, size, sep, days, bld, near) { // near: 평으로만 아는 면적 {a, tol}
   if (!c || trade === '월세') return null;
   const since = ymd(new Date(Date.now() - (days || 90) * 864e5));
-  const rows = rtRows(c).filter(r => !r.x && r.trade === trade && sizeOfA(r.a) === size && (sep ? r.mk === '분리형' : !r.mk) && r.d >= since && (!bld || r.dong === bld));
+  const rows = rtRows(c).filter(r => !r.x && r.trade === trade && (near ? Math.abs(r.a - near.a) <= near.tol : sizeOfA(r.a) === size) && (sep ? r.mk === '분리형' : !r.mk) && r.d >= since && (!bld || r.dong === bld));
   const v = rows.map(r => r.p);
   return v.length ? { med: median(v), lo: Math.min(...v), hi: Math.max(...v), n: v.length, rows } : null;
 }
 const isLow = u => u.floor ? u.floor <= 3 : u.band === '저';
 function gapOf(u) {
   const c = S.cx[u.cx]; if (!c || !u.excl || !u.min) return null;
-  const ref = refOf(c, u.trade, Math.floor(u.excl), sepOf(u), 90, isOpi(c) ? bldBase(u.dong) : '');
+  const ref = refOf(c, u.trade, Math.floor(u.excl), sepOf(u), 90, isOpi(c) ? bldBase(u.dong) : '', u.py ? { a: u.excl, tol: 1.7 } : null);
   if (!ref || ref.n < 2) return null;
   return { pct: (u.min - ref.med) / ref.med * 100, ref };
 }
