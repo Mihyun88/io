@@ -294,6 +294,13 @@ function cleanLine(l) {
 function parseText(text, cxList, opi) {
   // 브라우저에서 바로 복사하면 칸이 붙어 나옴 ('오피스텔31A2㎡ (전용18.42A2)5/18층북서향', '확인매물 2026.12.08스타게이트공인중개사사무소선방') → 줄을 나눠 준다
   text = String(text)
+    // 매물 하나가 통째로 한 줄일 때: 매물 경계·가격·종류·설명을 먼저 나눈다
+    .replace(/(펼치기|보러가기)(?=\S)/g, '$1\n')
+    .replace(/(\S)(관심매물|매물 보러가기|이미지\s*\d+\s*개|중개사\s*\d+\s*곳에서)/g, '$1\n$2')
+    .replace(/([동\dA-Za-z)#구룸텔])(매매|전세|월세|단기임대) ?(?=\d)/g, '$1\n$2 ')
+    .replace(/(\d|억|보기)(아파트분양권|오피스텔분양권|아파트|오피스텔|단독\/다가구|원룸|주상복합|도시형생활주택)(?=[\d\s]|$)/gm, '$1\n$2')
+    .replace(/([향층])(["“])/g, '$1\n$2')
+    .replace(/(["“][^"“”\n]{2,}["”])(?=\S)/g, '$1\n')
     .replace(/(\S)(확인매물|등록)\s*(\d{2,4}\.\d{1,2}\.\d{1,2})/g, '$1\n$2 $3')
     .replace(/((?:확인매물|등록) \d{2,4}\.\d{1,2}\.\d{1,2})(?=[^\s\d])/g, '$1\n')
     .replace(/([향층)])(집주인)/g, '$1\n$2')
@@ -1732,7 +1739,7 @@ function dayMsg(c, r, ads, extra) {
 }
 function parseOpi(text) {
   const ads = parseText(text, [], true);
-  if (!ads.length) { msg('오피스텔 매물을 찾지 못했습니다. 네이버 매물 목록 화면 전체를 복사했는지 확인해 주세요.'); return; }
+  if (!ads.length) { msg('오피스텔 매물을 찾지 못했습니다. 네이버 매물 목록 화면 전체를 복사했는지 확인해 주세요. 계속 안 되면 붙여넣은 글 앞부분을 Claude에게 보내 주세요 (화면 모양이 바뀐 것일 수 있어요).'); return; }
   const c = S.cx.opi || (S.cx.opi = blankCx(DEFAULT_CX.find(x => x.id === 'opi')));
   const r = addDay(c, mergeAds(ads));
   S.cur = 'opi'; if (S.view === 'set') S.view = 'book';
@@ -1747,7 +1754,7 @@ function doParse() {
   const deals = parseDeals(text);
   if (deals.length >= 3 && (/거래동|경과/.test(text) || deals.length * 2 > (text.match(/\n/g) || []).length / 3)) { importDeals(deals); return; }
   // 오피스텔 목록인지: '오피스텔' 표시 줄이 아파트보다 많거나, 오피스텔 탭에서 붙여넣음
-  const kn = w => (text.match(new RegExp('^[\\s*•\\-·]*' + w + '(?:\\s*$|\\s*\\d)', 'gm')) || []).length;
+  const kn = w => (text.match(new RegExp('(?:^|[\\d\\s*•\\-·)억]|보기)' + w + '(?=\\s*$|\\s*\\d)', 'gm')) || []).length; // 줄 처음이나 가격 바로 뒤에 붙은 '오피스텔'
   const opiN = kn('오피스텔'), aptN = kn('아파트');
   if ((S.cur === 'opi' && aptN <= opiN) || (opiN >= 3 && opiN > aptN)) { parseOpi(text); return; }
   const ads = parseText(text, Object.values(S.cx));
