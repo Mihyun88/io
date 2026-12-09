@@ -325,7 +325,9 @@ function parseText(text, cxList, opi) {
     p = p.trim();
     if (!p) return true;
     if ((m = p.match(RX.price)) && !cur.trade) { cur.trade = m[1]; Object.assign(cur, parsePrice(m[2])); return true; }
+    const km = p.match(KINDS); if (km && !cur.kind) cur.kind = km[1].trim(); // 아파트·오피스텔·원룸…
     const q = p.replace(KINDS, '');
+    if (km && !q) return true;
     if ((m = q.match(RX.area)) || (m = q.match(RX.area2))) {
       cur.supply = Math.round(+m[1]); cur.type = cur.supply + (m[2] || m[4] || ''); cur.excl = +m[3]; return true;
     }
@@ -408,7 +410,7 @@ function mergeAds(ads) {
   const add = (k, a) => {
     let u = units.get(k);
     if (!u) {
-      u = { k, cxName: a.cxName, py: a.py || undefined, trade: a.trade, dong: a.dong, type: a.type, supply: a.supply, excl: a.excl, dir: a.dir, floor: a.floor, band: a.floor ? bandOf(a.floor, a.total) : a.band, total: a.total, min: a.min, max: a.max, rent: a.rent, agencies: [], count: 0, ads: 0, desc: [], urls: [], date: '', owner: false, ours: false, guess: false };
+      u = { k, cxName: a.cxName, py: a.py || undefined, kind: a.kind || undefined, trade: a.trade, dong: a.dong, type: a.type, supply: a.supply, excl: a.excl, dir: a.dir, floor: a.floor, band: a.floor ? bandOf(a.floor, a.total) : a.band, total: a.total, min: a.min, max: a.max, rent: a.rent, agencies: [], count: 0, ads: 0, desc: [], urls: [], date: '', owner: false, ours: false, guess: false };
       units.set(k, u);
     }
     u.min = Math.min(u.min || a.min, a.min); u.max = Math.max(u.max, a.max); u.rent = u.rent || a.rent;
@@ -1745,14 +1747,22 @@ function dayMsg(c, r, ads, extra) {
     : `${head} → 매물 ${r.n}건으로 정리${extra || ''}`;
 }
 function parseOpi(text) {
-  const ads = parseText(text, [], true);
+  const all = parseText(text, [], true);
+  // 지도에서 복사하면 아파트가 섞여 들어옴 → 오피스텔 탭에서는 뺀다
+  const isApt = a => /^(아파트|아파트분양권|재건축|주상복합)$/.test(a.kind || '');
+  const ads = all.filter(a => !isApt(a)), apt = all.filter(isApt);
+  if (!ads.length && apt.length) return false; // 아파트 목록이면 아파트 쪽으로
   if (!ads.length) { msg('오피스텔 매물을 찾지 못했습니다. 네이버 매물 목록 화면 전체를 복사했는지 확인해 주세요. 계속 안 되면 붙여넣은 글 앞부분을 Claude에게 보내 주세요 (화면 모양이 바뀐 것일 수 있어요).'); return; }
   const c = S.cx.opi || (S.cx.opi = blankCx(DEFAULT_CX.find(x => x.id === 'opi')));
+  // 예전에 섞여 들어간 아파트도 이번 붙여넣기에 나온 것과 같은 집이면 같이 정리
+  const aptU = mergeAds(apt), old = c.snaps[S.date];
+  let cleaned = 0;
+  if (old) { const keep = old.filter(u => !isApt(u) && !aptU.some(x => x.dong === u.dong && sameUnit(x, u))); cleaned = old.length - keep.length; c.snaps[S.date] = keep; }
   const r = addDay(c, mergeAds(ads));
   S.cur = 'opi'; if (S.view === 'set') S.view = 'book';
   save(); $l('lsText').value = ''; render();
   const bs = new Set(c.snaps[S.date].map(u => bldBase(u.dong)));
-  dayMsg(c, r, ads.length, ` · 건물 ${bs.size}곳${esc(cliNewNote(c.id))}`);
+  dayMsg(c, r, ads.length, ` · 건물 ${bs.size}곳${apt.length ? ` · 아파트 광고 ${apt.length}건은 뺐어요${cleaned ? ` (전에 들어간 ${cleaned}건도 정리)` : ''}` : ''}${esc(cliNewNote(c.id))}`);
   if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {});
 }
 function doParse() {
@@ -1763,7 +1773,7 @@ function doParse() {
   // 오피스텔 목록인지: '오피스텔' 표시 줄이 아파트보다 많거나, 오피스텔 탭에서 붙여넣음
   const kn = w => (text.match(new RegExp('(?:^|[\\d\\s*•\\-·)억]|보기)' + w + '(?=\\s*$|\\s*\\d)', 'gm')) || []).length; // 줄 처음이나 가격 바로 뒤에 붙은 '오피스텔'
   const opiN = kn('오피스텔'), aptN = kn('아파트');
-  if ((S.cur === 'opi' && aptN <= opiN) || (opiN >= 3 && opiN > aptN)) { parseOpi(text); return; }
+  if (S.cur === 'opi' || (opiN >= 3 && opiN > aptN)) { if (parseOpi(text) !== false) return; }
   const ads = parseText(text, Object.values(S.cx));
   if (!ads.length) { msg('매물을 찾지 못했습니다. 네이버 매물 목록 화면 전체를 복사했는지 확인해 주세요. 계속 안 되면 붙여넣은 글을 Claude에게 보내 주세요 (화면 모양이 바뀐 것일 수 있어요).'); return; }
   // 붙여넣은 단지를 자동으로 고른다 (가장 많이 나온 이름)
