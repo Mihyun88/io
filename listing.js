@@ -24,6 +24,10 @@ const DEFAULT_CX = [
   { id: 'opi', name: '오피스텔', lawd: '11440' } // 오피스텔: 단지 구분 없이 건물별로 묶어서
 ];
 const isOpi = c => !!c && c.id === 'opi';
+// 오피스텔 탭에서 뺄 건물 (주상복합 아파트 등). 건물 묶음 머리의 「빼기」로 더하고, 표 위 「뺀 건물」에서 되살림
+const OPI_EX = ['혜우'];
+const exBlds = c => (c && c.exBld) || OPI_EX;
+const isExBld = (c, dong) => exBlds(c).some(b => bldSame(b, bldBase(dong)));
 // 오피스텔은 dong 자리에 건물 이름이 들어감 → '107동' / '신촌르메이에르 A동'
 const DN = d => { d = String(d || ''); return !d ? '' : /[가-힣]{2}/.test(d) ? d : d + '동'; };
 const bldBase = d => String(d || '').replace(/\s+[A-Za-z]?\d*[A-Za-z]?동$/, '').trim();
@@ -664,6 +668,7 @@ table.con-list{width:100%;border-collapse:collapse;font-size:13px}table.con-list
 .ls-tbl tr.grp.gw td{background:#f6f3ea}
 .ls-tbl tr.sec td{font-size:15px;padding:10px 10px 6px;background:#fff;border-bottom:2px solid currentColor}
 .ls-tbl tr.grp.bld td{background:#f3f5f8}
+.ls-tbl .exb{font-size:11px;padding:1px 7px;border-radius:10px;color:#888;background:#fff;margin-left:4px}.ls-tbl .exb:hover{color:#c0392b;border-color:#c0392b}
 .ls-tbl tr.gm td:first-child{border-left:4px solid #3b6fd8}
 .ls-tbl tr.gm.gw td:first-child{border-left:4px dashed #c9a227}
 .ls-filter2{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
@@ -832,7 +837,7 @@ function gather(cs) {
     const ds = dates(c), d = c.snaps[S.date] ? S.date : ds.filter(x => x <= S.date).pop();
     const cur = d ? c.snaps[d] : [], pd = d && prevDate(c, d), D = pd ? diff(c.snaps[pd], cur) : null;
     const addK = new Set(D ? D.added.map(u => u.k) : []), mv = new Map(D ? D.moved.map(x => [x.u.k, x.from]) : []);
-    cur.forEach(u => out.push({ ...u, cx: c.id, cxName: c.name, _new: addK.has(u.k), _from: mv.get(u.k) }));
+    cur.forEach(u => !(isOpi(c) && isExBld(c, u.dong)) && out.push({ ...u, cx: c.id, cxName: c.name, _new: addK.has(u.k), _from: mv.get(u.k) }));
     manualUnits(c).forEach(u => out.push(u));
   }
   return out;
@@ -978,14 +983,14 @@ function bookHTML(cs) {
   const COLS = multi ? 13 : 12;
   const ek = u => `${u.cx}::${u.k}`;
   const kpiTag = filt.kpi ? `<span class="tag ${filt.kpi === 'new' ? 'n' : filt.kpi}" style="margin-right:6px">${{ new: '신규만', dn: '가격 내린 집만', up: '가격 올린 집만' }[filt.kpi]} <a href="#" data-kpi="${filt.kpi}">✕</a></span>` : '';
-  return filterBar(all, c) + kpiTag + `<span class="ls-note">${list.filter(u => !u._sec && !u._bld && !u._grp).length}건${opi ? ' · 전세 → 월세 → 매매, 건물별로 묶음' : ''} · 노란 줄 = 우리 매물 · ✎ 로 확인된 호수·공동중개·메모 입력</span></div>
+  return filterBar(all, c) + kpiTag + `<span class="ls-note">${list.filter(u => !u._sec && !u._bld && !u._grp).length}건${opi ? ' · 전세 → 월세 → 매매, 건물별로 묶음' : ''}${opi && exBlds(c).length ? ` · 뺀 건물: ${exBlds(c).map(b => `${esc(b)} <a href="#" data-unexb="${esc(b)}" title="다시 넣기 (다음 붙여넣기부터)">↺</a>`).join(', ')}` : ''} · 노란 줄 = 우리 매물 · ✎ 로 확인된 호수·공동중개·메모 입력</span></div>
     <div class="ls-tbl"><table><tr><th class="mh">우리</th>${multi ? th('cx', '단지') : ''}${th('dong', opi ? '동' : '동')}<th>호수</th>${th('floor', '층')}${th('area', '타입 · 전용')}<th class="mh">향</th><th>거래</th>${th('price', '가격')}<th>상태</th><th class="mh">중개사</th>${th('date', '확인일').replace('<th ', '<th class="mh" ')}<th>메모</th></tr>
     ${editKey === 'new' ? editRowHTML(c, null, COLS) : ''}
     ${list.map(u => {
       if (u._grp) return grpHeadHTML(u, COLS);
       if (u._sec) return `<tr class="sec ${TCLS[u.trade] || ''}"><td colspan="${COLS}"><b>${u.trade}</b> ${u.n}건 <span class="ls-note">· 건물 ${u.b}곳</span></td></tr>`;
       if (u._bld) { const v = u.g.map(x => x.min).filter(Boolean), sz = [...new Set(u.g.map(x => Math.floor(x.excl || 0)).filter(Boolean))].sort((a, b) => a - b);
-        return `<tr class="grp gs bld"><td colspan="${COLS}">🏢 <b>${esc(u.name)}</b> <span class="ls-note">${u.g.length}건${v.length ? ` · ${u.trade === '월세' ? '보증금 ' : ''}${W(Math.min(...v))}${Math.max(...v) > Math.min(...v) ? ' ~ ' + W(Math.max(...v)) : ''}` : ''}${sz.length ? ` · 전용 ${sz.join('·')}㎡` : ''}</span></td></tr>`; }
+        return `<tr class="grp gs bld"><td colspan="${COLS}">🏢 <b>${esc(u.name)}</b> <button type="button" class="exb" data-exb="${esc(u.name)}" title="이 건물을 오피스텔 탭에서 빼기 (아파트·주상복합 아파트 등)">빼기</button> <span class="ls-note">${u.g.length}건${v.length ? ` · ${u.trade === '월세' ? '보증금 ' : ''}${W(Math.min(...v))}${Math.max(...v) > Math.min(...v) ? ' ~ ' + W(Math.max(...v)) : ''}` : ''}${sz.length ? ` · 전용 ${sz.join('·')}㎡` : ''}</span></td></tr>`; }
       const uc = S.cx[u.cx] || c, L = layoutOf(uc);
       const g = guessHo(u, L), from = u._from, n = noteOf(uc, u);
       const st = (u.manual ? '<span class="tag m">직접 등록</span>' : '') + (u._new ? '<span class="tag n">신규</span>' : '') +
@@ -1659,7 +1664,7 @@ async function srvSave() {
   msg(`서버에 저장했습니다 (${c.name} · ${ds.length}일치)`);
 }
 // 메모·우리 매물·배치도처럼 손으로 고친 것: 로그인돼 있으면 그 단지 설정만 바로 서버에 저장
-const cfgOf = c => ({ id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals, notes: c.notes, manual: c.manual, hist: c.hist || [], rtMark: c.rtMark || {}, rtRule: c.rtRule || [] });
+const cfgOf = c => ({ id: c.id, name: c.name, lawd: c.lawd, aliases: c.aliases, layout: c.layout, ours: c.ours, deals: c.deals, notes: c.notes, manual: c.manual, hist: c.hist || [], rtMark: c.rtMark || {}, rtRule: c.rtRule || [], exBld: c.exBld });
 async function cfgSave(c) {
   if (!(window.GS_FB && GS_FB.user && GS_FB.user() && window.firebase)) return false;
   const fs = window.firebase.firestore(), ts = window.firebase.firestore.FieldValue.serverTimestamp();
@@ -1682,7 +1687,7 @@ async function srvLoad() {
     if (x.kind === 'cfg') {
       const cfg = JSON.parse(x.data);
       const c = S.cx[cfg.id] || (S.cx[cfg.id] = blankCx(cfg));
-      Object.assign(c, { name: cfg.name, lawd: cfg.lawd, aliases: cfg.aliases || '', layout: cfg.layout || '', ours: { ...cfg.ours, ...c.ours }, deals: { ...cfg.deals, ...c.deals }, rtMark: { ...(cfg.rtMark || {}), ...(c.rtMark || {}) }, rtRule: (c.rtRule && c.rtRule.length ? c.rtRule : cfg.rtRule || []), notes: { ...(cfg.notes || {}), ...(c.notes || {}) },
+      Object.assign(c, { name: cfg.name, lawd: cfg.lawd, aliases: cfg.aliases || '', layout: cfg.layout || '', ours: { ...cfg.ours, ...c.ours }, deals: { ...cfg.deals, ...c.deals }, rtMark: { ...(cfg.rtMark || {}), ...(c.rtMark || {}) }, rtRule: (c.rtRule && c.rtRule.length ? c.rtRule : cfg.rtRule || []), exBld: c.exBld || cfg.exBld, notes: { ...(cfg.notes || {}), ...(c.notes || {}) },
         manual: (c.manual || []).concat((cfg.manual || []).filter(m => !(c.manual || []).some(x => x.id === m.id))),
         hist: (() => { const h = c.hist || [], k = new Set(h.map(histKey)); return h.concat((cfg.hist || []).filter(x => !k.has(histKey(x)))).sort((a, b) => b.d.localeCompare(a.d)); })() });
     }
@@ -1749,7 +1754,8 @@ function dayMsg(c, r, ads, extra) {
 function parseOpi(text) {
   const all = parseText(text, [], true);
   // 지도에서 복사하면 아파트가 섞여 들어옴 → 오피스텔 탭에서는 뺀다
-  const isApt = a => /^(아파트|아파트분양권|재건축|주상복합)$/.test(a.kind || '');
+  const c0 = S.cx.opi;
+  const isApt = a => /^(아파트|아파트분양권|재건축)$/.test(a.kind || '') || isExBld(c0, a.dong); // 주상복합 오피스텔은 남김
   const ads = all.filter(a => !isApt(a)), apt = all.filter(isApt);
   if (!ads.length && apt.length) return false; // 아파트 목록이면 아파트 쪽으로
   if (!ads.length) { msg('오피스텔 매물을 찾지 못했습니다. 네이버 매물 목록 화면 전체를 복사했는지 확인해 주세요. 계속 안 되면 붙여넣은 글 앞부분을 Claude에게 보내 주세요 (화면 모양이 바뀐 것일 수 있어요).'); return; }
@@ -1797,6 +1803,12 @@ function bind() {
   root.addEventListener('click', async e => {
     const cx = e.target.closest('[data-cx]');
     if (cx) { S.cur = cx.dataset.cx; editKey = null; save(); render(); return; }
+    const xb = e.target.closest('[data-exb]');
+    if (xb) { const c = S.cx.opi, b = xb.dataset.exb; if (c && confirm(`「${b}」을 오피스텔 탭에서 뺄까요?\n저장된 날짜 자료에서도 빼고, 앞으로 붙여넣을 때도 넣지 않아요. (표 위 「뺀 건물」에서 되살릴 수 있어요)`)) {
+        c.exBld = [...new Set([...exBlds(c), b])]; let n = 0; Object.keys(c.snaps).forEach(d => { const k = c.snaps[d].filter(u => !isExBld(c, u.dong)); n += c.snaps[d].length - k.length; c.snaps[d] = k; });
+        save(); render(); autoSync(c, `「${b}」 뺐어요 (매물 ${n}건)`); if (window.GS_FB && GS_FB.user && GS_FB.user()) srvSave().catch(() => {}); } return; }
+    const ux = e.target.closest('[data-unexb]');
+    if (ux) { e.preventDefault(); const c = S.cx.opi, b = ux.dataset.unexb; if (c) { c.exBld = exBlds(c).filter(x => x !== b); save(); render(); autoSync(c, `「${b}」 다시 넣어요 — 다음에 붙여넣을 때부터 보여요`); } return; }
     const kp = e.target.closest('[data-kpi]');
     if (kp) { e.preventDefault(); kpiClick(kp.dataset.kpi); return; }
     const fd = e.target.closest('[data-fold]');
