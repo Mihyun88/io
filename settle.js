@@ -434,7 +434,7 @@ function sheetHTML(edit) {
     </table><div class="hs"><span>위 금액을 인수하였음을 확인합니다.</span><span class="sl">인수자 : ${esc(S.next.name)}<span style="float:right">(서명)</span></span></div></div>` : '';
   const E = (k, txt, o) => edit ? ed(k, o) : esc(txt);
   return `<div class="mv-sheet${edit ? ' editing' : ''}">
-    <h1>${edit ? ed('title', { ph: '물건 (예: 행복빌라 302호)', cls: 'h' }) : esc(S.title || '　　　　')} 이사정산</h1>
+    <h1>${edit ? ed('title', { ph: '건물명 호수 (예: 행복빌라 302호)', cls: 'h' }) : esc(S.title || '　　　　')} 이사정산</h1>
     <table class="meta"><tr><td>정산일 : ${E('settleDate', korDate(S.settleDate), { date: 1, cls: 'd' })}</td><td style="text-align:right">퇴실일 : ${E('moveOut', korDate(S.moveOut) || '　', { date: 1, cls: 'd' })}</td></tr>
     <tr><td>임대인 : ${E('landlord', S.landlord, { ph: '임대인 성명', cls: 'inl' })}</td><td style="text-align:right">임차인 : ${E('tenant', S.tenant, { ph: '임차인 성명', cls: 'inl' })}</td></tr></table>
     ${sumBox}
@@ -493,14 +493,17 @@ function show() {
 
 // ================= 서버 저장 (세금상담과 같은 공용 계정 로그인, Firestore 'moves') =================
 const COL = 'moves';
-const alias = () => [S.title || '제목 없음', S.tenant && `임차인 ${S.tenant}`, S.moveOut && `퇴실 ${S.moveOut}`].filter(Boolean).join(' · ');
+// 저장 이름: 건물명 호수 · 퇴거 날짜 (예: 행복빌라 302호 · 퇴거 2026-12-20)
+const aliasOf = x => [x.title || '제목 없음', x.moveOut && `퇴거 ${x.moveOut}`].filter(Boolean).join(' · ');
+const alias = () => aliasOf(S);
 function savedInfo(msg) {
   const el = $m('mvSaved'); if (!el) return;
   el.textContent = msg || (S.id ? `서버에 저장된 정산을 수정 중 (${office().label})` : '아직 서버에 저장 안 됨');
 }
 async function srvSave(btn) {
   if (!window.GS_FB) throw new Error('서버 저장 기능을 불러오지 못했습니다');
-  if (!S.title) { alert('물건(제목)을 먼저 넣어주세요. 불러오기 목록에서 이 이름으로 찾습니다.'); return false; }
+  if (!S.title) { alert('정산서 맨 위 칸에 건물명과 호수를 넣어주세요 (예: 행복빌라 302호). 불러오기 목록에서 이 이름으로 찾습니다.'); return false; }
+  if (!S.moveOut) { alert('퇴실일을 넣어주세요. 저장 이름이 「건물명 호수 · 퇴거 날짜」로 만들어집니다.'); return false; }
   const u = await GS_FB.login();
   const fbase = window.firebase;
   const doc = { alias: alias(), branch: S.branch, settleDate: S.settleDate || '', data: JSON.stringify(S), updatedAt: fbase.firestore.FieldValue.serverTimestamp(), by: u.email };
@@ -518,10 +521,11 @@ async function srvList() {
 function caseRow(c) {
   const d = c.updatedAt ? new Date(c.updatedAt.seconds * 1000).toLocaleDateString('ko-KR') : '';
   const br = (OFFICES[c.branch] || {}).label || '';
-  return `<div class="mv-case"><a href="#" data-mv="open" data-id="${esc(c.id)}">${esc(c.alias)}</a><span>${esc(br)} · ${esc(d)} <a href="#" data-mv="del" data-id="${esc(c.id)}">삭제</a></span></div>`;
+  let nm = c.alias; try { nm = c.alias = aliasOf(JSON.parse(c.data)); } catch (e) {} // 예전에 저장한 것도 새 이름 형식으로
+  return `<div class="mv-case"><a href="#" data-mv="open" data-id="${esc(c.id)}">${esc(nm)}</a><span>${esc(br)} · ${esc(d)} <a href="#" data-mv="del" data-id="${esc(c.id)}">삭제</a></span></div>`;
 }
 
-const fname = () => `이사정산_${(S.title || '정산서').replace(/[\\/:*?"<>|\s]+/g, '_')}_${S.settleDate || today()}`;
+const fname = () => `이사정산_${(S.title || '정산서').replace(/[\\/:*?"<>|\s]+/g, '_')}_퇴거${S.moveOut || S.settleDate || today()}`;
 function doPrint() {
   const t = document.title; document.title = fname();
   window.print();
