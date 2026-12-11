@@ -45,7 +45,7 @@ const blank = () => ({
   bank: { name: '', no: '', holder: '' },
   payTo: { who: '부동산', bank: '', no: '', holder: '' },
   branch: 'mapo', memo: '',
-  fee: { tenant: '', tenantHow: 'dep', landlord: '' }, // 중개수수료 (부가세 별도 입력액)
+  fee: { tenant: '', tenantHow: 'sep', landlord: '' }, // 중개수수료 (부가세 별도 입력액)
   next: { name: '', bank: '', no: '' } // 인계받는 다음 세입자
 });
 // 지점: 사무소 이름·담당·입금 계좌 고정
@@ -124,7 +124,10 @@ function calc() {
   const refund = base - feeDed;
   const sepNet = sepItems.reduce((s, it) => s + it.s, 0); // 음수 = 임차인이 낼 돈
   const handNet = handItems.reduce((s, it) => s + it.s, 0); // 음수 = 임차인이 다음 세입자에게 줄 돈
-  return { dep, R, depItems, sepItems, handItems, base, feeDed, refund, sepNet, handNet, tFee, lFee };
+  // 부동산이 관리비·공과금을 받아 대신 납부할 때: 임차인 중개수수료도 같이 받아서 '지불할 금액' 하나로
+  const feeWithUtil = !!(tFee.base && S.fee.tenantHow === 'sep' && S.payTo.who === '부동산');
+  const payTotal = -sepNet + (feeWithUtil ? tFee.total : 0); // 임차인이 낼 돈 (음수 = 받을 돈)
+  return { dep, R, depItems, sepItems, handItems, base, feeDed, refund, sepNet, handNet, tFee, lFee, feeWithUtil, payTotal };
 }
 
 // ================= 화면 =================
@@ -243,10 +246,13 @@ function fld(label, key, o = {}) {
 
 const feeText = f => f.base ? `${F(f.base)} + 부가세 ${F(f.vat)} = <b>${F(f.total)}원</b>` : '부가세 10%는 자동으로 더합니다';
 const rentTxt = R => !R ? '' : R.err ? R.err : `${esc(R.kind)} ${esc(R.label)} : ${esc(R.formula)} = <b>${F(R.val)}원</b>`;
+const payTxt = C => C.feeWithUtil ? `임차인이 부동산에 입금할 금액<br>관리비·공과금 ${F(-C.sepNet)} + 중개수수료 ${F(C.tFee.total)} = <b>${F(C.payTotal)}원</b>` : '';
 function hints() {
   const C = calc(), set = (id, h) => { const e = $m(id); if (e) e.innerHTML = h; };
-  set('mvFeeT', feeText(C.tFee)); set('mvFeeL', feeText(C.lFee)); set('mvRentCalc', rentTxt(C.R));
+  { const e = $m('mvPayT'); if (e) { e.hidden = !C.feeWithUtil; e.innerHTML = payTxt(C); } } set('mvFeeT', feeText(C.tFee)); set('mvFeeL', feeText(C.lFee)); set('mvRentCalc', rentTxt(C.R));
 }
+// 관리비·공과금(낼 돈 항목)이 보증금에서 공제되는지 — 하나라도 공제면 'dep'
+const utilHow = () => S.items.some(it => it.dir === '-' && it.how === 'dep') ? 'dep' : 'sep';
 function formHTML() {
   const r = S.rent, O = office(), C = calc();
   return `
@@ -282,9 +288,12 @@ function formHTML() {
     ${fld('기간 끝 (포함)', 'rent.to', { w: 'w2', date: 1 })}
     ${fld('처리', 'rent.dir', { w: 'w4', opts: [['+', '+ 임차인에게 돌려줌'], ['-', '− 보증금에서 공제']] })}` : ''}`}
   </div>
-  <h3>관리비(별도 입금) 받는 곳</h3>
+  <h3>공제 여부 · 관리비 받는 곳</h3>
   <div class="mv-row">
-    ${fld('받는 곳', 'payTo.who', { w: 'w4', opts: [['부동산', '부동산 (지점 계좌)'], ['임대인', '임대인']] })}
+    <div class="w4"><label><span>관리비·공과금</span><select data-util="1">${[['sep', '공제 안 함 — 보증금 전액 + 장기수선충당금 반환'], ['dep', '보증금에서 공제']].map(([a, b]) => `<option value="${a}" ${utilHow() === a ? 'selected' : ''}>${b}</option>`).join('')}</select></label></div>
+    ${fld('임차인 중개수수료', 'fee.tenantHow', { w: 'w4', opts: [['sep', S.payTo.who === '부동산' ? '공제 안 함 — 관리비와 함께 부동산에 입금' : '공제 안 함 — 부동산 계좌로 입금'], ['dep', '보증금에서 공제']] })}
+    ${fld('관리비·공과금 받는 곳', 'payTo.who', { w: 'w4', opts: [['부동산', '부동산 — 우리가 받아서 각각 납부'], ['임대인', '임대인']] })}
+    <div class="w4 mv-fixed" id="mvPayT"${C.feeWithUtil ? '' : ' hidden'}>${payTxt(C)}</div>
     ${S.payTo.who === '임대인' ? `
     ${fld('은행', 'payTo.bank', { w: 'w2' })}
     ${fld('예금주', 'payTo.holder', { w: 'w2' })}
@@ -301,7 +310,7 @@ const rowsL = C => {
   return rows;
 };
 // 오른쪽 표는 '임차인이 낼 돈'을 양수로 (받을 돈은 음수)
-const rowsR = C => [...C.sepItems.map(it => [it.name, -it.s, it.note || '']), ...C.handItems.map(it => [it.name, -it.s, (it.note ? it.note + ' · ' : '') + '인계 (합계 제외)'])];
+const rowsR = C => [...C.sepItems.map(it => [it.name, -it.s, it.note || '']), ...(C.feeWithUtil ? [['중개수수료 (부가세 포함)', C.tFee.total, '아래 중개수수료 표']] : []), ...C.handItems.map(it => [it.name, -it.s, (it.note ? it.note + ' · ' : '') + '인계 (합계 제외)'])];
 const officeAcct = () => { const O = office(); return `${O.bank} ${O.no} ${O.holder}`; };
 function sepLine(C) {
   const t = esc(S.tenant || '임차인');
@@ -313,7 +322,7 @@ function sepLine(C) {
 // 중개수수료 표의 줄: [구분, 수수료, 부가세, 합계, 정산 방법]
 function feeRows(C) {
   const rows = [];
-  if (C.tFee.base) rows.push([`임차인 ${S.tenant || ''} (중도퇴실)`.replace('  ', ' '), C.tFee.base, C.tFee.vat, C.tFee.total, S.fee.tenantHow === 'sep' ? '부동산 계좌로 입금' : '보증금에서 공제']);
+  if (C.tFee.base) rows.push([`임차인 ${S.tenant || ''} (중도퇴실)`.replace('  ', ' '), C.tFee.base, C.tFee.vat, C.tFee.total, C.feeWithUtil ? '관리비와 함께 부동산 입금' : S.fee.tenantHow === 'sep' ? '부동산 계좌로 입금' : '보증금에서 공제']);
   if (C.lFee.base) rows.push([`임대인 ${S.landlord || ''}`.trim(), C.lFee.base, C.lFee.vat, C.lFee.total, '부동산 계좌로 입금']);
   return rows;
 }
@@ -328,9 +337,15 @@ function flows(C) {
   const f = [];
   if (C.refund > 0) f.push([l, t, '보증금 반환', C.refund, bankText()]);
   else if (C.refund < 0) f.push([t, l, '보증금 초과 정산', -C.refund, '']);
-  if (C.sepNet < 0) f.push([t, payWho, '관리비·공과금', -C.sepNet, payAcct]);
-  else if (C.sepNet > 0) f.push([payWho, t, '관리비·공과금 환급', C.sepNet, bankText()]);
-  if (C.tFee.base && S.fee.tenantHow === 'sep') f.push([t, o, '중개수수료·부가세', C.tFee.total, officeAcct()]);
+  if (C.feeWithUtil) { // 관리비·공과금 + 중개수수료를 부동산에 한 번에
+    const lbl = C.sepNet ? '관리비·공과금 + 중개수수료' : '중개수수료·부가세';
+    if (C.payTotal > 0) f.push([t, o, lbl, C.payTotal, officeAcct()]);
+    else if (C.payTotal < 0) f.push([o, t, '관리비 정산 환급 (수수료 차감)', -C.payTotal, bankText()]);
+  } else {
+    if (C.sepNet < 0) f.push([t, payWho, '관리비·공과금', -C.sepNet, payAcct]);
+    else if (C.sepNet > 0) f.push([payWho, t, '관리비·공과금 환급', C.sepNet, bankText()]);
+    if (C.tFee.base && S.fee.tenantHow === 'sep') f.push([t, o, '중개수수료·부가세', C.tFee.total, officeAcct()]);
+  }
   if (C.lFee.base) f.push([l, o, '중개수수료·부가세', C.lFee.total, officeAcct()]);
   if (C.handNet < 0) f.push([t, nx, '인계 금액', -C.handNet, nextAcct()]);
   else if (C.handNet > 0) f.push([nx, t, '인계 금액', C.handNet, bankText()]);
@@ -375,6 +390,7 @@ function sheetHTML(edit) {
       (side === 'L' ? Lr : Rr).push(row);
     });
     const newRow = (how, side) => `<td><input class="ed" data-new="${how}" data-nf="name" placeholder="+ 항목 추가"></td><td class="r"><input class="ed num" data-new="${how}" data-nf="amt" data-sign="${side}" inputmode="numeric"></td><td><input class="ed note" data-new="${how}" data-nf="note"></td>`;
+    if (C.feeWithUtil) Rr.push(`<td>중개수수료 (부가세 포함)</td><td class="r">${F(C.tFee.total)}</td><td class="muted">아래 중개수수료 표</td>`);
     Lr.push(newRow('dep', 'L')); Rr.push(newRow('sep', 'R'));
     const n = Math.max(Lr.length, Rr.length, n0), emp = '<td>&nbsp;</td><td></td><td></td>';
     pairRows = Array.from({ length: n }, (_, i) => `<tr>${Lr[i] || emp}<td class="gap"></td>${Rr[i] || emp}</tr>`).join('');
@@ -385,15 +401,15 @@ function sheetHTML(edit) {
     <tr class="caprow"><td colspan="3">퇴실시 받을 내역 (보증금 정산)</td><td class="gap"></td><td colspan="3">퇴실시 지불해야 할 관리비 정산내역</td></tr>
     <tr><th>내용</th><th>금액</th><th>비고</th><td class="gap"></td><th>내용</th><th>금액</th><th>비고</th></tr>
     ${pairRows}
-    <tr class="tot"><td class="c">합계금액</td><td class="r">${F(C.base)}</td><td></td><td class="gap"></td><td class="c">총계</td><td class="r">${F(-C.sepNet)}</td><td></td></tr></table>`;
+    <tr class="tot"><td class="c">합계금액</td><td class="r">${F(C.base)}</td><td></td><td class="gap"></td><td class="c">${C.feeWithUtil ? '지불할 금액' : '총계'}</td><td class="r"><b>${F(C.payTotal)}</b></td><td class="muted">${C.feeWithUtil ? '부동산 계좌로 입금' : ''}</td></tr></table>`;
   const FR = feeRows(C);
   const feeHead = `<div class="cap" style="margin-top:4px">중개수수료</div><table class="fee">
     <colgroup><col style="width:27%"><col style="width:15%"><col style="width:15%"><col style="width:16%"><col></colgroup>
     <tr><th>구분</th><th>수수료${edit ? ' (부가세 빼고)' : ''}</th><th>부가세 (10%)</th><th>합계</th><th>정산 방법</th></tr>`;
-  const feeAcct = `<div class="feeacct"><span class="bl">중개수수료 입금 계좌</span><span class="bv">${esc(officeAcct())}</span></div>`;
+  const feeAcct = `<div class="feeacct"><span class="bl">${C.feeWithUtil ? '관리비·중개수수료 입금 계좌' : '중개수수료 입금 계좌'}</span><span class="bv">${esc(officeAcct())}</span></div>`;
   const opt = (v, cur, l) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`;
   const feeTbl = edit ? `${feeHead}
-    <tr><td>임차인 ${esc(S.tenant)} (중도퇴실)</td><td class="r">${ed('fee.tenant', { num: 1, ph: '없으면 비움' })}</td><td class="r">${C.tFee.base ? F(C.tFee.vat) : ''}</td><td class="r"><b>${C.tFee.base ? F(C.tFee.total) : ''}</b></td><td class="c"><select class="eds wide" data-k="fee.tenantHow">${opt('dep', S.fee.tenantHow, '보증금에서 공제')}${opt('sep', S.fee.tenantHow, '부동산 계좌로 입금')}</select></td></tr>
+    <tr><td>임차인 ${esc(S.tenant)} (중도퇴실)</td><td class="r">${ed('fee.tenant', { num: 1, ph: '없으면 비움' })}</td><td class="r">${C.tFee.base ? F(C.tFee.vat) : ''}</td><td class="r"><b>${C.tFee.base ? F(C.tFee.total) : ''}</b></td><td class="c"><select class="eds wide" data-k="fee.tenantHow">${opt('sep', S.fee.tenantHow, S.payTo.who === '부동산' ? '관리비와 함께 부동산 입금' : '부동산 계좌로 입금')}${opt('dep', S.fee.tenantHow, '보증금에서 공제')}</select></td></tr>
     <tr><td>임대인 ${esc(S.landlord)}</td><td class="r">${ed('fee.landlord', { num: 1, ph: '없으면 비움' })}</td><td class="r">${C.lFee.base ? F(C.lFee.vat) : ''}</td><td class="r"><b>${C.lFee.base ? F(C.lFee.total) : ''}</b></td><td class="c">부동산 계좌로 입금</td></tr>
     </table>${feeAcct}`
     : FR.length ? `${feeHead}
@@ -524,6 +540,10 @@ function bind() {
       const i = S.items.length - 1;
       t.closest('tr').querySelectorAll(`[data-new="${how}"]`).forEach(x => { x.setAttribute('data-k', `items.${i}.${x.dataset.nf}`); delete x.dataset.new; });
     }
+    if (t.dataset.util) { // 관리비·공과금 공제 여부를 한 번에
+      S.items.forEach(it => { if (it.dir === '-' && it.how !== 'hand') it.how = t.value; });
+      save(); renderForm(); renderSheetKeep(); return;
+    }
     const k = t.getAttribute('data-k'); if (!k) return;
     if (t.dataset.sign) { // 금액: 부호로 받을 돈/낼 돈 구분
       const it = getK(k.replace(/\.amt$/, '')), v = N(t.value);
@@ -536,10 +556,10 @@ function bind() {
     if (inSheet(t)) {
       if (k === 'moveOut') { const f = $m('mvForm')?.querySelector('[data-k="moveOut"]'); if (f) f.value = t.value; }
       hints();
-      if (t.tagName === 'SELECT') renderSheetKeep(); // 항목 이동·수수료 방법은 바로 반영
+      if (t.tagName === 'SELECT') { renderSheetKeep(); renderForm(); } // 항목 이동·수수료 방법은 바로 반영
       return; // 글자 입력 중에는 다시 그리지 않음 (칸을 벗어나면 반영)
     }
-    if (['rent.mode', 'rent.manual', 'branch', 'payTo.who'].includes(k)) renderForm(); else hints();
+    if (['rent.mode', 'rent.manual', 'branch', 'payTo.who', 'fee.tenantHow'].includes(k)) renderForm(); else hints();
     clearTimeout(bind.t); bind.t = setTimeout(renderSheetKeep, 150);
   });
   box.addEventListener('change', e => {
@@ -676,7 +696,7 @@ function buildXlsx() {
     put(r, 3, b ? b[0] : '', 1); put(r, 4, b ? b[1] : '', b ? 4 : 1); put(r, 5, b ? b[2] : '', 1);
   }
   put(r, 0, '합계금액', 7); put(r, 1, C.base, 5); put(r, 2, '', 1);
-  put(r, 3, '총계', 7); put(r, 4, -C.sepNet, 5); put(r, 5, '', 1); r += 2;
+  put(r, 3, C.feeWithUtil ? '지불할 금액 (부동산 입금)' : '총계', 7); put(r, 4, C.payTotal, 5); put(r, 5, '', 1); r += 2;
   const FR = feeRows(C);
   if (FR.length) {
     put(r, 0, '중개수수료', 6); merges.push(`A${r}:F${r}`); r++;
